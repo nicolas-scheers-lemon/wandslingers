@@ -63,6 +63,7 @@ jobs:
   try:
     needs: build
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: windows-latest, zip: Wandslingers-Windows.zip, game: ./Wandslingers.exe }
@@ -84,7 +85,17 @@ jobs:
           unzip -q "$ZIP"
           if [ "$RUNNER_OS" = macOS ]; then codesign --verify --deep --strict Wandslingers.app; fi
           log="$RUNNER_TEMP/game.log"
-          "$GAME" --headless --log-file "$log" --quit-after 300
+          code=0
+          "$GAME" --headless --log-file "$log" --quit-after 300 || code=$?
+          if [ $code -ne 0 ]; then
+            echo "::error::The game stopped with code $code. $(tail -n 15 "$log" 2>&1 | tr '\n' ' ')"
+            if [ "$RUNNER_OS" = Windows ]; then
+              for dll in $(objdump -p "$GAME" | sed -n 's/.*DLL Name: //p'); do
+                [ -e "/c/Windows/System32/$dll" ] || echo "::error::Windows here has no $dll"
+              done
+            fi
+            exit 1
+          fi
           cat "$log"
           grep -q "Godot Engine" "$log"
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load|Can't open" "$log"
