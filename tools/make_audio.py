@@ -1,0 +1,563 @@
+#!/usr/bin/env python3
+"""Synthesises every sound in ../audio from scratch (standard library only).
+Run: python3 tools/make_audio.py [name ...]   Swap any WAV for your own file of the same name."""
+import array, math, os, random, sys, wave
+from multiprocessing import Pool
+
+SR = 22050
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "audio")
+TAU = math.tau
+
+
+def silence(seconds):
+    return [0.0] * int(seconds * SR)
+
+
+def add(buf, src, at=0.0, gain=1.0, loop=False):
+    start, n = int(at * SR), len(buf)
+    for i, v in enumerate(src):
+        j = start + i
+        if j >= n:
+            if not loop:
+                break
+            j %= n
+        buf[j] += v * gain
+
+
+def tone(seconds, freq, end=None, decay=5.0, attack=0.004, fm=0.0, ratio=2.0, fm_decay=8.0):
+    """Sine with optional pitch slide and FM (gives bell and metal sounds)."""
+    out, phase, end = [], 0.0, end or freq
+    n = int(seconds * SR)
+    for i in range(n):
+        t = i / SR
+        phase += freq * (end / freq) ** (i / n) / SR
+        mod = fm * math.exp(-fm_decay * t) * math.sin(TAU * phase * ratio) if fm else 0.0
+        env = min(1.0, t / attack) * math.exp(-decay * t) * min(1.0, (n - i) / (0.01 * SR))
+        out.append(math.sin(TAU * phase + mod) * env)
+    return out
+
+
+def noise(rng, seconds, freq, end=None, q=1.0, mode="band", decay=5.0, attack=0.004):
+    """White noise through a sweeping filter."""
+    low = band = 0.0
+    out, end = [], end or freq
+    n = int(seconds * SR)
+    damp = 1.0 / q
+    for i in range(n):
+        t = i / SR
+        f = 2.0 * math.sin(math.pi * min(freq * (end / freq) ** (i / n), SR / 7) / SR)
+        low += f * band
+        high = rng.uniform(-1, 1) - low - damp * band
+        band += f * high
+        v = {"band": band, "low": low, "high": high}[mode]
+        out.append(v * min(1.0, t / attack) * math.exp(-decay * t) * min(1.0, (n - i) / (0.02 * SR)))
+    return out
+
+
+def reverb(dry, wet=0.25, feedback=0.78, spread=0, loop=False):
+    """Small Schroeder reverb. For loops it runs twice so the tail wraps round the seam."""
+    n = len(dry)
+    combs = [[[0.0] * (d + spread), 0, 0.0] for d in (811, 887, 953, 1021)]
+    passes = [[0.0] * d for d in (277, 113)]
+    pos = [0, 0]
+    out = [0.0] * n
+    for lap in range(2 if loop else 1):
+        for i in range(n):
+            x, s = dry[i] * 0.25, 0.0
+            for c in combs:
+                line, p, lp = c
+                y = line[p]
+                lp = y * 0.65 + lp * 0.35
+                line[p] = x + lp * feedback
+                c[1] = p + 1 if p + 1 < len(line) else 0
+                c[2] = lp
+                s += y
+            for k in (0, 1):
+                line, p = passes[k], pos[k]
+                y = line[p]
+                line[p] = s + y * 0.5
+                s = y - s * 0.5
+                pos[k] = p + 1 if p + 1 < len(line) else 0
+            out[i] = dry[i] * (1 - wet) + s * wet * 2.0
+    return out
+
+
+def save(name, channels, peak):
+    top = max(max(abs(v) for v in c) for c in channels) or 1.0
+    data = array.array("h")
+    for frame in zip(*channels):
+        for v in frame:
+            data.append(int(v / top * peak * 32767))
+    with wave.open(os.path.join(OUT, name + ".wav"), "wb") as w:
+        w.setnchannels(len(channels))
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(data.tobytes())
+
+
+# --- Effects ---
+
+def cast_fireball(r):
+    b = silence(0.9)
+    add(b, noise(r, 0.8, 300, 1400, 0.8, decay=5, attack=0.05))
+    add(b, noise(r, 0.6, 220, 90, 1, "low", decay=6), gain=0.8)
+    add(b, tone(0.4, 190, 70, decay=8), gain=0.7)
+    return b
+
+
+def hit_fireball(r):
+    b = silence(1.4)
+    add(b, tone(0.7, 130, 34, decay=5, fm=1.5, ratio=0.5))
+    add(b, noise(r, 1.2, 1800, 120, 0.7, "low", decay=4), gain=0.9)
+    for _ in range(22):  # crackle
+        add(b, noise(r, 0.03, r.uniform(1500, 3000), decay=90), r.uniform(0.1, 1.1), r.uniform(0.1, 0.35))
+    return reverb(b, 0.2)
+
+
+def cast_ice(r):
+    b = silence(0.7)
+    add(b, noise(r, 0.35, 1500, 3100, 2.5, decay=9, attack=0.01), gain=0.5)
+    for i, f in enumerate((1568, 2093, 2637, 3136)):
+        add(b, tone(0.4, f, f * 1.03, decay=11, fm=1.2, ratio=2.76), i * 0.025, 0.35)
+    return reverb(b, 0.25)
+
+
+def hit_ice(r):
+    b = silence(0.9)
+    add(b, noise(r, 0.2, 2800, 1200, 1, "high", decay=22), gain=0.6)
+    for _ in range(16):
+        f = r.uniform(1800, 5200)
+        add(b, tone(0.25, f, decay=r.uniform(16, 30), fm=1.5, ratio=1.41), r.uniform(0, 0.3) ** 1.4, r.uniform(0.15, 0.4))
+    return reverb(b, 0.2)
+
+
+def lightning(r):
+    b = silence(1.6)
+    add(b, noise(r, 0.12, 3000, 900, 0.6, "high", decay=25), gain=1.0)
+    for _ in range(9):
+        add(b, noise(r, 0.05, r.uniform(900, 3000), decay=60), r.uniform(0.02, 0.35), r.uniform(0.4, 0.9))
+    add(b, tone(0.35, 900, 90, decay=9, fm=6, ratio=1.37), gain=0.35)
+    add(b, noise(r, 1.5, 320, 70, 0.8, "low", decay=2.8, attack=0.03), 0.05, 0.9)
+    return reverb(b, 0.2)
+
+
+def shield(r):
+    b = silence(1.2)
+    for f, g in ((220, 0.7), (330, 0.5), (442, 0.4), (663, 0.25)):
+        add(b, tone(1.1, f * 0.85, f, decay=3, attack=0.06, fm=0.8, ratio=3.0), gain=g)
+    add(b, noise(r, 0.5, 400, 2400, 2, decay=6, attack=0.1), gain=0.3)
+    return reverb(b, 0.3)
+
+
+def heal(r):
+    b = silence(1.5)
+    for i, f in enumerate((523, 659, 784, 1047, 1319)):
+        add(b, tone(0.9, f, decay=4.5, fm=0.7, ratio=3.0), i * 0.085, 0.45)
+    return reverb(b, 0.35)
+
+
+def blink(r):
+    b = silence(0.8)
+    add(b, noise(r, 0.22, 500, 3000, 2, decay=2, attack=0.15), gain=0.7)
+    add(b, tone(0.3, 1300, 180, decay=9, fm=2, ratio=1.5), 0.18, 0.7)
+    add(b, noise(r, 0.25, 700, 150, 1, "low", decay=14), 0.2, 0.9)
+    return reverb(b, 0.3)
+
+
+def ready(r):
+    b = silence(0.8)
+    for i, f in enumerate((880, 1319)):
+        add(b, tone(0.6, f, decay=7, fm=1.0, ratio=3.5), i * 0.07, 0.5)
+    return reverb(b, 0.3)
+
+
+def cast_spark(r):
+    b = silence(0.45)
+    add(b, tone(0.35, 620, 1250, decay=10, fm=1.5, ratio=1.5), gain=0.6)
+    add(b, noise(r, 0.2, 900, 2200, 2, decay=14), gain=0.4)
+    return reverb(b, 0.2)
+
+
+def hit_spark(r):
+    b = silence(0.5)
+    add(b, tone(0.3, 900, 220, decay=13, fm=2.5, ratio=1.7), gain=0.7)
+    add(b, noise(r, 0.12, 1800, 500, 1, decay=26), gain=0.6)
+    return reverb(b, 0.2)
+
+
+def fire_ring(r):
+    b = silence(2.4)
+    add(b, noise(r, 1.0, 200, 1500, 0.8, decay=3, attack=0.12))
+    add(b, noise(r, 2.3, 380, 240, 0.8, "low", decay=1.1, attack=0.2), gain=0.8)
+    for _ in range(40):
+        add(b, noise(r, 0.03, r.uniform(1400, 3000), decay=90), r.uniform(0.2, 2.2), r.uniform(0.1, 0.3))
+    return b
+
+
+def ice_wall(r):
+    b = silence(1.2)
+    add(b, noise(r, 0.5, 180, 900, 0.9, decay=6, attack=0.03))
+    add(b, tone(0.4, 70, 120, decay=8, fm=2, ratio=0.5), gain=0.8)
+    for i in range(18):
+        add(b, tone(0.2, r.uniform(1300, 3800), decay=22, fm=1.6, ratio=1.41), i * 0.022, r.uniform(0.15, 0.35))
+    return reverb(b, 0.25)
+
+
+def skate(r):
+    b = silence(1.0)
+    add(b, noise(r, 0.8, 1200, 3100, 2.5, decay=4, attack=0.12), gain=0.6)
+    add(b, tone(0.7, 1400, 2300, decay=5, attack=0.08, fm=0.8, ratio=2.76), gain=0.35)
+    return reverb(b, 0.3)
+
+
+def pickup(r):
+    b = silence(1.2)
+    for i, f in enumerate((587, 880, 1175, 1760)):
+        add(b, tone(0.8, f, decay=5, fm=1.0, ratio=2), i * 0.06, 0.45)
+    return reverb(b, 0.35)
+
+
+def smash(r):
+    b = silence(0.9)
+    add(b, noise(r, 0.12, 1500, 500, 0.8, decay=22), gain=0.9)
+    for i in range(14):
+        f = r.uniform(900, 3200)
+        add(b, tone(0.25, f, decay=r.uniform(18, 35), fm=1.5, ratio=r.uniform(1.3, 2.9)), r.uniform(0, 0.3), r.uniform(0.15, 0.4))
+    return reverb(b, 0.15)
+
+
+def brew(r):
+    b = silence(0.9)
+    for i in range(9):
+        f = r.uniform(220, 520)
+        add(b, tone(0.14, f, f * 2.1, decay=14, attack=0.01), i * 0.06 + r.uniform(0, 0.03), 0.5)
+    add(b, tone(0.6, 660, 990, decay=5, attack=0.03, fm=0.6), 0.1, 0.35)
+    return reverb(b, 0.3)
+
+
+def potion(r):
+    b = silence(1.6)
+    add(b, noise(r, 0.6, 300, 2200, 1.2, decay=6), gain=0.6)
+    for i, f in enumerate((523, 659, 784, 1047)):
+        add(b, tone(1.0, f, decay=4, fm=0.8, ratio=2), 0.1 + i * 0.08, 0.4)
+    return reverb(b, 0.35)
+
+
+def coin(r):
+    b = silence(0.8)
+    for i, f in enumerate((1318, 1976)):
+        add(b, tone(0.6, f, decay=7, fm=0.7, ratio=3.01), i * 0.08, 0.5)
+    return reverb(b, 0.2)
+
+
+def portal(r):
+    b = silence(1.8)
+    add(b, noise(r, 1.4, 250, 1900, 1.6, decay=2.2, attack=0.25), gain=0.7)
+    add(b, tone(1.4, 110, 660, decay=2.2, attack=0.2, fm=2.5, ratio=1.5, fm_decay=1), gain=0.5)
+    return reverb(b, 0.45)
+
+
+def rubble(r, b, count, span, gain):
+    for _ in range(count):
+        add(b, noise(r, 0.06, r.uniform(250, 900), decay=45), r.uniform(0, span), r.uniform(0.3, 1) * gain)
+
+
+def cast_boulder(r):
+    b = silence(0.8)
+    add(b, noise(r, 0.6, 140, 420, 0.8, "low", decay=5, attack=0.08))
+    add(b, tone(0.4, 70, 130, decay=6, fm=1.5, ratio=0.5), gain=0.7)
+    rubble(r, b, 10, 0.4, 0.5)
+    return b
+
+
+def hit_boulder(r):
+    b = silence(1.2)
+    add(b, tone(0.6, 85, 30, decay=6, fm=2, ratio=0.5))
+    add(b, noise(r, 0.4, 700, 120, 0.8, "low", decay=9), gain=0.9)
+    rubble(r, b, 24, 0.7, 0.6)
+    return reverb(b, 0.15)
+
+
+def stone_skin(r):
+    b = silence(1.0)
+    for i in range(5):
+        add(b, tone(0.2, r.uniform(90, 160), 60, decay=18, fm=2, ratio=0.7), i * 0.09, 0.7)
+        add(b, noise(r, 0.08, r.uniform(400, 800), decay=35), i * 0.09, 0.7)
+    return reverb(b, 0.2)
+
+
+def quake(r):
+    b = silence(2.0)
+    add(b, tone(1.6, 48, 30, decay=2.2, attack=0.02, fm=2.5, ratio=0.4, fm_decay=2))
+    add(b, noise(r, 1.7, 160, 70, 0.8, "low", decay=2.4), gain=1.0)
+    rubble(r, b, 40, 1.4, 0.5)
+    return b
+
+
+def cast_air_slash(r):
+    b = silence(0.5)
+    add(b, noise(r, 0.4, 900, 3000, 2.2, decay=8, attack=0.03))
+    add(b, noise(r, 0.3, 2800, 700, 2.5, decay=9, attack=0.08), 0.06, 0.6)
+    return b
+
+
+def hit_air_slash(r):
+    b = silence(0.7)
+    add(b, noise(r, 0.5, 1600, 200, 1.2, decay=8))
+    add(b, tone(0.25, 180, 60, decay=13), gain=0.7)
+    return b
+
+
+def whirlwind(r):
+    b = silence(2.2)
+    for i in range(5):
+        add(b, noise(r, 0.75, 350 + 90 * i, 1300 + 150 * i, 2.2, decay=2.5, attack=0.25), i * 0.32, 0.8 - i * 0.12)
+    return reverb(b, 0.2)
+
+
+def updraft(r):
+    b = silence(1.2)
+    add(b, noise(r, 1.0, 250, 2600, 1.6, decay=2.5, attack=0.2))
+    add(b, tone(0.8, 300, 900, decay=4, attack=0.1), gain=0.25)
+    return reverb(b, 0.2)
+
+
+def cast_soul_drain(r):
+    b = silence(1.2)
+    for f in (110, 116.5, 164.8):
+        add(b, tone(1.0, f * 1.3, f, decay=3, attack=0.12, fm=2.5, ratio=1.02, fm_decay=2), gain=0.45)
+    add(b, noise(r, 0.8, 500, 200, 3, decay=4, attack=0.15), gain=0.5)
+    return reverb(b, 0.4)
+
+
+def hit_soul_drain(r):
+    b = silence(1.2)
+    add(b, tone(0.9, 440, 90, decay=4, fm=3, ratio=1.05, fm_decay=3), gain=0.7)
+    add(b, noise(r, 0.6, 250, 1600, 2.5, decay=5, attack=0.1), gain=0.5)
+    return reverb(b, 0.4)
+
+
+def cloak(r):
+    b = silence(1.3)
+    add(b, noise(r, 1.0, 2600, 200, 1.8, decay=3, attack=0.1), gain=0.6)
+    add(b, tone(1.0, 330, 110, decay=3, attack=0.08, fm=1.5, ratio=1.01), gain=0.5)
+    return reverb(b, 0.45)
+
+
+def swap(r):
+    b = silence(1.0)
+    add(b, tone(0.4, 200, 1400, decay=4, attack=0.05, fm=2, ratio=1.5), gain=0.5)
+    add(b, tone(0.45, 1400, 200, decay=5, fm=2, ratio=1.5), 0.2, 0.6)
+    return reverb(b, 0.35)
+
+
+def deflect(r):
+    b = silence(0.6)
+    add(b, noise(r, 0.3, 600, 2800, 2, decay=9), gain=0.8)
+    add(b, tone(0.4, 700, 1500, decay=9, fm=1.2, ratio=2.4), gain=0.5)
+    return reverb(b, 0.25)
+
+
+def critical(r):
+    b = silence(1.3)
+    for i, f in enumerate((1175, 1760, 2349, 3520)):
+        add(b, tone(0.9, f, decay=5, fm=1.2, ratio=3.5), i * 0.045, 0.45)
+    add(b, noise(r, 0.4, 1200, 3100, 2, decay=6, attack=0.08), gain=0.25)
+    return reverb(b, 0.35)
+
+
+def critical_hit(r):
+    b = silence(1.1)
+    add(b, tone(0.6, 95, 32, decay=6, fm=2, ratio=0.5))
+    add(b, noise(r, 0.12, 2600, 700, 0.8, "high", decay=28), gain=0.5)
+    add(b, tone(0.8, 1480, decay=6, fm=2.2, ratio=1.41), gain=0.4)
+    return reverb(b, 0.25)
+
+
+def fizzle(r):
+    b = silence(0.6)
+    add(b, noise(r, 0.5, 2200, 350, 1.2, decay=7), gain=0.7)
+    add(b, tone(0.35, 330, 140, decay=8, fm=1.5, ratio=0.5), gain=0.5)
+    return b
+
+
+def hurt(r):
+    b = silence(0.4)
+    add(b, tone(0.3, 170, 55, decay=12, fm=1.5, ratio=0.7))
+    add(b, noise(r, 0.12, 900, 300, 1, "low", decay=30), gain=0.8)
+    return b
+
+
+def blocked(r):
+    b = silence(0.8)
+    for f, g in ((640, 0.6), (1013, 0.4), (1720, 0.3)):
+        add(b, tone(0.7, f, decay=8, fm=1.8, ratio=1.41), gain=g)
+    return reverb(b, 0.2)
+
+
+def step(r):
+    b = silence(0.22)
+    add(b, tone(0.09, r.uniform(85, 110), 50, decay=35), gain=0.7)
+    add(b, noise(r, 0.14, r.uniform(500, 800), 250, 0.9, "low", decay=28), gain=0.6)
+    for _ in range(5):  # leaf crunch
+        add(b, noise(r, 0.025, r.uniform(1500, 3000), decay=110), r.uniform(0.0, 0.09), 0.3)
+    return b
+
+
+def round_start(r):
+    b = silence(2.6)
+    for ratio, g, d in ((1, 1, 1.6), (2.02, 0.5, 2.2), (2.74, 0.4, 3), (4.1, 0.2, 5)):
+        add(b, tone(2.5, 110 * ratio, decay=d, fm=0.9, ratio=1.41, fm_decay=3), gain=g)
+    add(b, noise(r, 0.08, 900, decay=40), gain=0.4)
+    return reverb(b, 0.3)
+
+
+def melody(notes, length, gap):
+    b = silence(length)
+    for i, f in enumerate(notes):
+        last = i == len(notes) - 1
+        for mult, g in ((1, 0.5), (0.5, 0.3)):
+            add(b, tone(1.6 if last else 0.6, f * mult, decay=2 if last else 5, fm=1.0, ratio=3), i * gap, g)
+    return reverb(b, 0.35)
+
+
+def win(r):
+    return melody((440, 587, 740, 880, 1175), 2.6, 0.13)
+
+
+def lose(r):
+    return melody((440, 415, 349, 294), 2.8, 0.22)
+
+
+# --- Loops ---
+
+def seamless(buf, fade):
+    """Folds the extra tail back into the start so the loop has no click."""
+    n = len(buf) - int(fade * SR)
+    for i in range(len(buf) - n):
+        k = i / (len(buf) - n)
+        buf[i] = buf[i] * math.sqrt(k) + buf[n + i] * math.sqrt(1 - k)
+    return buf[:n]
+
+
+def draw_loop(r):
+    b = silence(2.0)
+    for _ in range(46):
+        f = r.choice((1175, 1397, 1760, 2093, 2349, 2794))
+        add(b, tone(0.35, f, decay=9, attack=0.02, fm=0.5, ratio=2.0), r.uniform(0, 2), r.uniform(0.1, 0.3), True)
+    return reverb(b, 0.35, loop=True)
+
+
+def ambience(_):
+    length, channels = 30.0, []
+    for side in (0, 1):
+        r = random.Random(50 + side)
+        low = band = slow = 0.0
+        b = []
+        for i in range(int((length + 2) * SR)):
+            t = i / SR
+            gust = 0.55 + 0.3 * math.sin(TAU * t * 3 / length + side) + 0.15 * math.sin(TAU * t * 7 / length)
+            f = 2 * math.sin(math.pi * (220 + 380 * gust) / SR)
+            low += f * band
+            band += f * (r.uniform(-1, 1) - low - 0.9 * band)
+            slow += 0.02 * (r.uniform(-1, 1) - slow)
+            b.append(band * gust * 0.16 + slow * 0.5)
+        channels.append(seamless(b, 2.0))
+    r = random.Random(9)
+
+    def place(sound, at, pan, gain):
+        add(channels[0], sound, at, gain * math.sqrt(1 - pan), True)
+        add(channels[1], sound, at, gain * math.sqrt(pan), True)
+
+    for pitch, pan, every in ((4100, 0.15, 1.5), (3650, 0.8, 2.5)):  # crickets
+        for k in range(int(length / every)):
+            if r.random() < 0.25:
+                continue
+            at = k * every + r.uniform(0, 0.3)
+            for p in range(4):
+                place(tone(0.045, pitch, decay=20, attack=0.012), at + p * 0.06, pan, 0.045)
+    for at, pan, f in ((6.5, 0.85, 370), (21.0, 0.2, 340)):  # owls
+        hoots = silence(2.6)
+        for start, dur in ((0, 0.28), (0.45, 0.16), (0.68, 0.7)):
+            add(hoots, tone(dur, f, f * 0.93, decay=1.5, attack=0.06), start, 0.6)
+        place(reverb(hoots, 0.55, 0.85), at, pan, 0.16)
+    return channels
+
+
+NOTE = {n: i for i, n in enumerate(("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "Bb", "B"))}
+
+
+def hz(name):
+    return 440.0 * 2 ** ((NOTE[name[:-1]] + 12 * (int(name[-1]) + 1) - 69) / 12)
+
+
+def music(_):
+    """A crooked little waltz in D minor: bells over plucked bass and a soft pad."""
+    beat = 60 / 104
+    chords = {"Dm": ("D", "F", "A"), "Gm": ("G", "Bb", "D"), "A": ("A", "C#", "E"),
+              "Bb": ("Bb", "D", "F"), "F": ("F", "A", "C"), "C": ("C", "E", "G")}
+    bars = "Dm Dm Gm A Dm Bb Gm A F C Gm Dm Bb Gm A Dm".split() * 2
+    # One entry per bar: (beat, note). The second half answers an octave lower with gaps.
+    tune = [
+        ((0, "A5"), (1, "F5"), (2, "D5")), ((0, "E5"), (0.5, "F5"), (1, "E5"), (2, "D5")),
+        ((0, "Bb5"), (1, "G5"), (2, "D5")), ((0, "C#5"), (1.5, "E5"), (2, "A5")),
+        ((0, "A5"), (1, "F5"), (2, "D5")), ((0, "F5"), (1, "D5"), (2, "Bb4")),
+        ((0, "G5"), (0.5, "A5"), (1, "G5"), (2, "Bb4")), ((0, "A4"), (1, "C#5"), (2, "E5")),
+        ((0, "C6"), (1, "A5"), (2, "F5")), ((0, "E5"), (1, "G5"), (2, "C6")),
+        ((0, "Bb5"), (0.5, "A5"), (1, "G5"), (2, "D5")), ((0, "F5"), (1, "E5"), (2, "D5")),
+        ((0, "D5"), (1, "F5"), (2, "Bb5")), ((0, "A5"), (1, "G5"), (2, "D5")),
+        ((0, "E5"), (1, "C#5"), (1.5, "D5"), (2, "E5")), ((0, "D5"),)]
+    r = random.Random(3)
+    total = len(bars) * 3 * beat
+    left, right = silence(total), silence(total)
+
+    def play(sound, at, pan, gain):
+        add(left, sound, at, gain * math.sqrt(1 - pan), True)
+        add(right, sound, at, gain * math.sqrt(pan), True)
+
+    for bar, chord in enumerate(bars):
+        at = bar * 3 * beat
+        a, b, c = chords[chord]
+        second = bar >= 16
+        play(tone(0.9, hz(a + "2"), decay=3.5, fm=1.2, ratio=1, fm_decay=9), at, 0.5, 0.5)
+        for k in (1, 2):
+            for n, pan in ((b, 0.35), (c, 0.65)):
+                play(tone(0.4, hz(n + "3"), decay=9, fm=1.4, ratio=2), at + k * beat + r.uniform(0, 0.012), pan, 0.15)
+        for n, pan in ((a, 0.2), (b, 0.5), (c, 0.8)):
+            f = hz(n + "4") / 2
+            play(tone(3 * beat + 0.5, f * r.uniform(0.997, 1.003), decay=0.35, attack=0.7), at, pan, 0.07)
+        for k, n in tune[bar % 16]:
+            if second and k in (0.5, 1.5):
+                continue
+            f = hz(n) / (2 if second else 1)
+            play(tone(1.4, f, decay=3.2, fm=1.3, ratio=3.98 if not second else 2, fm_decay=6),
+                 at + k * beat + r.uniform(0, 0.015), 0.4 if k % 2 else 0.6, 0.24)
+        if second and bar % 2:  # high sparkle answering the low tune
+            for k, n in enumerate((a, b, c)):
+                play(tone(0.7, hz(n + "6"), decay=7, fm=0.6, ratio=3), at + (1.5 + k * 0.5) * beat, 0.8, 0.07)
+    return [reverb(left, 0.3, 0.82, 0, True), reverb(right, 0.3, 0.82, 23, True)]
+
+
+SOUNDS = {f.__name__: (f, p) for f, p in (
+    (cast_fireball, .7), (hit_fireball, .9), (cast_ice, .55), (hit_ice, .7), (lightning, .9), (shield, .6),
+    (heal, .6), (blink, .65), (ready, .45), (critical, .55), (cast_spark, .5), (hit_spark, .55), (fire_ring, .75), (ice_wall, .75),
+    (skate, .5), (pickup, .6), (cast_boulder, .7), (hit_boulder, .9), (stone_skin, .7), (quake, .9),
+    (cast_air_slash, .55), (hit_air_slash, .7), (whirlwind, .6), (updraft, .55), (cast_soul_drain, .6),
+    (hit_soul_drain, .65), (cloak, .55), (swap, .6), (coin, .5), (smash, .65), (brew, .55), (potion, .6), (portal, .6), (deflect, .6), (critical_hit, .85), (fizzle, .5), (hurt, .8), (blocked, .55), (round_start, .7),
+    (win, .65), (lose, .65), (draw_loop, .35), (ambience, .5), (music, .6))}
+for n in (1, 2, 3):
+    SOUNDS["step%d" % n] = (step, .5)
+
+
+def make(name):
+    fn, peak = SOUNDS[name]
+    result = fn(random.Random(name))
+    save(name, result if isinstance(result[0], list) else [result], peak)
+    return name
+
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    names = sys.argv[1:] or list(SOUNDS)
+    with Pool(min(6, os.cpu_count() or 1)) as pool:
+        print("made", ", ".join(pool.imap_unordered(make, names)))

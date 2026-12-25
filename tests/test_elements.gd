@@ -1,0 +1,136 @@
+extends SceneTree
+## godot --headless --path . -s tests/test_elements.gd
+## What makes the earth, wind and shadow wands different, through the real server rules.
+
+var game: Game
+var me: Player
+var bot: Player
+var failed := false
+
+
+func _initialize() -> void:
+	create_timer(50.0).timeout.connect(quit.bind(2))
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.practice()
+	me = game.local_player()
+	bot = game.opponent_of(1)
+	await create_timer(2.2).timeout
+	for s in game.stands:
+		s.hold("")  # nobody wanders off with a wand
+	# Tests turn the bot's brain off but keep its body moving.
+	bot.is_bot = false
+	bot.set_physics_process(false)
+	physics_frame.connect(func() -> void: bot._move(Vector3.ZERO, 1.0 / 60.0))
+
+	# Earth
+	await _place(8, -8)
+	await _cast(me, "boulder", bot.chest_position())
+	var peak := 0.0
+	for i in 90:
+		await physics_frame
+		for p: Projectile in game._projectiles.values():
+			if is_instance_valid(p):
+				peak = maxf(peak, p.global_position.y)
+	await create_timer(0.4).timeout
+	_check("boulder arcs (peak %.1f m) and lands" % peak, peak > 2.0 and bot.health < 80.0)
+	_check("boulder shoves (%.1f m)" % (-8 - bot.global_position.z), bot.global_position.z < -8.8)
+	await _place(8, -8)
+	await _cast(bot, "stone_skin")
+	await _cast(me, "boulder", bot.chest_position())
+	await create_timer(1.5).timeout
+	_check("stone skin halves it (%.1f) and stands firm" % (100 - bot.health), absf(100.0 - bot.health - 30.0 * Spells.power(0.5) / 2) < 0.2 and absf(bot.global_position.z + 8) < 0.1)
+	await _place(4, 0)
+	await _cast(me, "quake")
+	await create_timer(0.15).timeout
+	_check("quake hurts, slows and pops up", bot.health < 95.0 and bot.slow_time > 0.5 and bot.global_position.y > 0.2)
+	await _place(4, 0)
+	bot.push(Vector3.UP * 7.0, 0.0)
+	await create_timer(0.3).timeout
+	me.wand = "earth"
+	me.mana = 100.0
+	game.server_cast(1, "quake", Vector3.ZERO, 0.5)
+	_check("jumping dodges a quake", bot.health == 100.0)
+
+	# Wind
+	await _place(8, 0)
+	await _cast(me, "air_slash", bot.chest_position())
+	await create_timer(1.3).timeout
+	_check("air slash shoves far (%.1f m)" % -bot.global_position.z, bot.global_position.z < -2.5)
+	for spell: String in ["fireball", "boulder", "soul_drain"]:
+		await _place(7, -7)
+		me.health = 100.0
+		await _cast(bot, "whirlwind")
+		await _cast(me, spell, bot.chest_position())
+		await create_timer(2.6).timeout
+		_check("whirlwind sends %s back" % spell, bot.health == 100.0 and me.health < 100.0)
+	await _place(8, -8)
+	await _cast(me, "updraft")
+	var top := 0.0
+	for i in 60:
+		await physics_frame
+		top = maxf(top, me.global_position.y)
+	_check("updraft lifts (%.1f m) and glides (%.1f m/s)" % [top, me.velocity.y], top > 3.3 and me.velocity.y > -2.6 and me.global_position.y > 1.0)
+	await create_timer(1.8).timeout
+
+	# Shadow
+	await _place(8, -8)
+	me.health = 50.0
+	await _cast(me, "soul_drain", bot.chest_position() + Vector3(5, 0, 0))
+	await create_timer(2.2).timeout
+	_check("soul drain curves in and heals half (%.1f, +%.1f)" % [100 - bot.health, me.health - 50], bot.health < 100.0 and absf((me.health - 50.0) - (100.0 - bot.health) / 2) < 0.1)
+	await _place(8, -8)
+	await _cast(bot, "cloak")
+	await create_timer(0.1).timeout
+	_check("cloak hides the enemy", not bot.model.visible and bot.cloak_time > 3.0)
+	await _cast(bot, "soul_drain", Vector3(15, 1, -8))
+	await create_timer(0.1).timeout
+	_check("casting breaks the cloak", bot.model.visible)
+	await _cast(bot, "cloak")
+	game._server_damage(bot, 5.0)
+	_check("getting hit breaks the cloak", bot.cloak_time == 0.0)
+	await _cast(me, "cloak")
+	await create_timer(0.1).timeout
+	_check("you can still see yourself", me.model.visible and me.cloak_time > 3.0)
+	for gap: Array in [[8, -8], [2, -2], [0.8, -0.8]]:  # up close they used to fling each other away
+		await _place(gap[0], gap[1])
+		await _cast(me, "swap")
+		await create_timer(0.6).timeout
+		_check("trade places swaps both mages, %.1f m apart (%s, %s)" % [gap[0] * 2, me.global_position.snapped(Vector3.ONE * 0.1), bot.global_position.snapped(Vector3.ONE * 0.1)],
+			me.global_position.distance_to(Vector3(0, 0, gap[1])) < 0.2 and bot.global_position.distance_to(Vector3(0, 0, gap[0])) < 0.2)
+
+	# Six wands, three on show, and it varies
+	var shown := {}
+	for i in 40:
+		game._server_new_round()
+		var out := game.stands.map(func(s: WandStand) -> String: return s.wand)
+		if out.has("") or out[0] == out[1] or out[1] == out[2] or out[0] == out[2]:
+			shown.clear()
+			break
+		for w: String in out:
+			shown[w] = true
+	_check("rounds put out three different wands from all six", shown.size() == 6)
+	quit(1 if failed else 0)
+
+
+func _place(my_z: float, bot_z: float) -> void:
+	await create_timer(0.1).timeout
+	for p: Player in [me, bot]:
+		p.jump_to(Vector3(0, 0, my_z if p == me else bot_z))
+		p._glide = 0.0
+		p.health = 100.0
+		for t in Player.TIMERS:
+			p.set(t, 0.0)
+
+
+func _cast(who: Player, spell: String, target := Vector3.ZERO) -> void:
+	await create_timer(0.35).timeout
+	who.wand = Wands.holding(spell)
+	who.mana = 100.0
+	game.server_cast(who.peer_id, spell, target, 0.5)
+
+
+func _check(what: String, ok: bool) -> void:
+	failed = failed or not ok
+	print("%s %s" % ["PASS" if ok else "FAIL", what])

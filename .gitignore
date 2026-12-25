@@ -1,0 +1,6 @@
+# Godot's cache, rebuilt when you open the project
+.godot/
+# Playable builds
+/build/
+*.zip
+.DS_Store

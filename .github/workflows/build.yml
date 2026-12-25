@@ -1,0 +1,110 @@
+# Builds the game for Windows and Mac and puts both on the Releases page.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "tests/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  GODOT: 4.8-stable
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Get Godot
+        run: |
+          mkdir "$RUNNER_TEMP/godot" && cd "$RUNNER_TEMP/godot"
+          from="https://github.com/godotengine/godot/releases/download/$GODOT"
+          engine="Godot_v${GODOT}_linux.x86_64"
+          templates="Godot_v${GODOT}_export_templates.tpz"
+          for file in "$engine.zip" "$templates" SHA512-SUMS.txt; do
+            curl -fsSLO --retry 3 "$from/$file"
+          done
+          grep -E "  ($engine.zip|$templates)$" SHA512-SUMS.txt > wanted.txt
+          test "$(wc -l < wanted.txt)" -eq 2
+          sha512sum -c wanted.txt
+          unzip -q "$engine.zip"
+          sudo install "$engine" /usr/local/bin/godot
+          unzip -q "$templates"
+          home="$HOME/.local/share/godot/export_templates"
+          mkdir -p "$home"
+          mv templates "$home/${GODOT/-/.}"
+
+      - name: Build both versions
+        run: |
+          mkdir -p build/windows
+          godot --headless --path . --import
+          godot --headless --path . --export-release Windows
+          godot --headless --path . --export-release Mac
+          cd build/windows && zip -q ../Wandslingers-Windows.zip Wandslingers.exe
+          cd .. && ls -l && test -s Wandslingers-Mac.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: builds
+          path: build/*.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  # Open each build on the real thing before handing it out.
+  try:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, zip: Wandslingers-Windows.zip, game: ./Wandslingers.exe }
+          - { os: macos-latest, zip: Wandslingers-Mac.zip, game: ./Wandslingers.app/Contents/MacOS/Wandslingers }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: builds
+      - name: Start the game
+        env:
+          GAME: ${{ matrix.game }}
+          ZIP: ${{ matrix.zip }}
+        run: |
+          unzip -q "$ZIP"
+          if [ "$RUNNER_OS" = macOS ]; then codesign --verify --deep --strict Wandslingers.app; fi
+          log="$RUNNER_TEMP/game.log"
+          "$GAME" --headless --log-file "$log" --quit-after 300
+          cat "$log"
+          grep -q "Godot Engine" "$log"
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load|Can't open" "$log"
+
+  release:
+    needs: try
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: builds
+      - name: Replace the download page
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest Wandslingers-*.zip --target "$GITHUB_SHA" \
+            --title "Wandslingers (build $GITHUB_RUN_NUMBER)" \
+            --notes "Unzip and play. The readme says what to do if your computer blocks it the first time."

@@ -1,0 +1,145 @@
+class_name Sounds
+extends Node
+## Plays everything you hear. Files live in res://audio and are made by tools/make_audio.py;
+## replace any WAV with one of the same name to change a sound.
+
+const SETTINGS := "user://settings.cfg"
+const EFFECTS := {
+	"cast_fireball": preload("res://audio/cast_fireball.wav"),
+	"hit_fireball": preload("res://audio/hit_fireball.wav"),
+	"cast_ice": preload("res://audio/cast_ice.wav"),
+	"hit_ice": preload("res://audio/hit_ice.wav"),
+	"lightning": preload("res://audio/lightning.wav"),
+	"shield": preload("res://audio/shield.wav"),
+	"heal": preload("res://audio/heal.wav"),
+	"blink": preload("res://audio/blink.wav"),
+	"ready": preload("res://audio/ready.wav"),
+	"cast_spark": preload("res://audio/cast_spark.wav"),
+	"hit_spark": preload("res://audio/hit_spark.wav"),
+	"fire_ring": preload("res://audio/fire_ring.wav"),
+	"ice_wall": preload("res://audio/ice_wall.wav"),
+	"skate": preload("res://audio/skate.wav"),
+	"smash": preload("res://audio/smash.wav"),
+	"brew": preload("res://audio/brew.wav"),
+	"potion": preload("res://audio/potion.wav"),
+	"coin": preload("res://audio/coin.wav"),
+	"portal": preload("res://audio/portal.wav"),
+	"pickup": preload("res://audio/pickup.wav"),
+	"cast_boulder": preload("res://audio/cast_boulder.wav"),
+	"hit_boulder": preload("res://audio/hit_boulder.wav"),
+	"stone_skin": preload("res://audio/stone_skin.wav"),
+	"quake": preload("res://audio/quake.wav"),
+	"cast_air_slash": preload("res://audio/cast_air_slash.wav"),
+	"hit_air_slash": preload("res://audio/hit_air_slash.wav"),
+	"whirlwind": preload("res://audio/whirlwind.wav"),
+	"updraft": preload("res://audio/updraft.wav"),
+	"cast_soul_drain": preload("res://audio/cast_soul_drain.wav"),
+	"hit_soul_drain": preload("res://audio/hit_soul_drain.wav"),
+	"cloak": preload("res://audio/cloak.wav"),
+	"swap": preload("res://audio/swap.wav"),
+	"deflect": preload("res://audio/deflect.wav"),
+	"critical": preload("res://audio/critical.wav"),
+	"critical_hit": preload("res://audio/critical_hit.wav"),
+	"fizzle": preload("res://audio/fizzle.wav"),
+	"hurt": preload("res://audio/hurt.wav"),
+	"blocked": preload("res://audio/blocked.wav"),
+	"step1": preload("res://audio/step1.wav"),
+	"step2": preload("res://audio/step2.wav"),
+	"step3": preload("res://audio/step3.wav"),
+	"round_start": preload("res://audio/round_start.wav"),
+	"win": preload("res://audio/win.wav"),
+	"lose": preload("res://audio/lose.wav"),
+}
+
+var _drawing: AudioStreamPlayer
+var _settings := ConfigFile.new()
+
+
+func _ready() -> void:
+	_settings.load(SETTINGS)
+	for bus: String in ["Music", "Effects"]:
+		if AudioServer.get_bus_index(bus) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
+		_apply_volume(bus, volume(bus))
+	_loop(preload("res://audio/music.wav"), "Music", -9.0).play()
+	_loop(preload("res://audio/ambience.wav"), "Effects", -10.0).play()
+	_drawing = _loop(preload("res://audio/draw_loop.wav"), "Effects", -60.0)
+
+
+func _process(delta: float) -> void:
+	# Fade the drawing shimmer out instead of cutting it off.
+	if _drawing.playing and not _drawing.has_meta("on"):
+		_drawing.volume_db -= 120.0 * delta
+		if _drawing.volume_db < -50.0:
+			_drawing.stop()
+
+
+## A sound at a place in the arena, so you can hear where the other mage is.
+func play_at(sound: String, where: Vector3, volume_db := 0.0) -> void:
+	var p := AudioStreamPlayer3D.new()
+	p.stream = EFFECTS[sound]
+	p.bus = "Effects"
+	p.volume_db = volume_db
+	p.unit_size = 9.0
+	p.pitch_scale = randf_range(0.93, 1.07)
+	p.finished.connect(p.queue_free)
+	add_child(p)
+	p.global_position = where
+	p.play()
+
+
+## A sound just for this player, such as winning or fizzling.
+func play(sound: String, volume_db := 0.0) -> void:
+	var p := AudioStreamPlayer.new()
+	p.stream = EFFECTS[sound]
+	p.bus = "Effects"
+	p.volume_db = volume_db
+	p.finished.connect(p.queue_free)
+	add_child(p)
+	p.play()
+
+
+func footstep(where: Vector3, own: bool) -> void:
+	play_at("step%d" % randi_range(1, 3), where, -9.0 if own else -3.0)
+
+
+func set_drawing(on: bool) -> void:
+	if on == _drawing.has_meta("on"):
+		return
+	if on:
+		_drawing.set_meta("on", true)
+		_drawing.volume_db = -8.0
+		_drawing.play()
+	else:
+		_drawing.remove_meta("on")
+
+
+## Volume from 0 to 1, remembered between sessions.
+func volume(bus: String) -> float:
+	return clampf(_settings.get_value("volume", bus, 0.8), 0.0, 1.0)
+
+
+func set_volume(bus: String, value: float) -> void:
+	_settings.set_value("volume", bus, value)
+	if Engine.get_main_loop().get_script() == null:  # test scripts must not change real settings
+		_settings.save(SETTINGS)
+	_apply_volume(bus, value)
+
+
+func _apply_volume(bus: String, value: float) -> void:
+	var index := AudioServer.get_bus_index(bus)
+	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(value, 0.0001)))
+	AudioServer.set_bus_mute(index, value <= 0.0)
+
+
+func _loop(stream: AudioStreamWAV, bus: String, volume_db: float) -> AudioStreamPlayer:
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
+	var p := AudioStreamPlayer.new()
+	p.stream = stream
+	p.bus = bus
+	p.volume_db = volume_db
+	add_child(p)
+	return p
