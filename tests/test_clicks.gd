@@ -46,6 +46,7 @@ func _initialize() -> void:
 	var defences := []
 	var early := []
 	var stuck := []
+	var dark := []
 	for id: String in Spells.DATA:
 		await create_timer(0.4).timeout
 		me.jump_to(Vector3(0, 0, 8.5))
@@ -65,15 +66,25 @@ func _initialize() -> void:
 			continue
 		if me.loaded != id or me.mana < 100.0:
 			early.append(id)
+		if _glowing() != [id]:
+			dark.append(id)
 		me.stroke = PackedVector2Array([Vector2.ZERO])
 		me.pressed_at = Time.get_ticks_msec()
 		me.finish_stroke()
 		if me.loaded != "" or me.mana > 95.0:
 			stuck.append(id)
+		await create_timer(0.05).timeout
+		if _glowing() != []:
+			dark.append(id)
 	_check("all six defences cast when drawn %s" % [defences], defences.size() == 6)
 	_check("no other spell casts before the click %s" % [early], early.is_empty())
 	_check("the click casts all the others %s" % [stuck], stuck.is_empty())
+	_check("only a loaded spell glows in the sidebar %s" % [dark], dark.is_empty())
 	quit(1 if failed else 0)
+
+
+func _glowing() -> Array:
+	return game.hud._cards.keys().filter(func(id: String) -> bool: return game.hud._cards[id].get_child(0).glow > 0.0)
 
 
 func _press(what: String, loaded: String, stroke: PackedVector2Array, msec: int, expect: String, fires: bool) -> void:

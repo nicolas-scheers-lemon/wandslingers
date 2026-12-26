@@ -11,6 +11,8 @@ const EFFECTS := {
 	"hit_ice": preload("res://audio/hit_ice.wav"),
 	"lightning": preload("res://audio/lightning.wav"),
 	"shield": preload("res://audio/shield.wav"),
+	"leap": preload("res://audio/leap.wav"),
+	"page": preload("res://audio/page.wav"),
 	"heal": preload("res://audio/heal.wav"),
 	"blink": preload("res://audio/blink.wav"),
 	"ready": preload("res://audio/ready.wav"),
@@ -22,6 +24,12 @@ const EFFECTS := {
 	"smash": preload("res://audio/smash.wav"),
 	"brew": preload("res://audio/brew.wav"),
 	"potion": preload("res://audio/potion.wav"),
+	"gunshot": preload("res://audio/gunshot.wav"),
+	"ricochet": preload("res://audio/ricochet.wav"),
+	"boom": preload("res://audio/boom.wav"),
+	"throw": preload("res://audio/throw.wav"),
+	"slap": preload("res://audio/slap.wav"),
+	"drink": preload("res://audio/drink.wav"),
 	"coin": preload("res://audio/coin.wav"),
 	"portal": preload("res://audio/portal.wav"),
 	"pickup": preload("res://audio/pickup.wav"),
@@ -32,7 +40,7 @@ const EFFECTS := {
 	"cast_air_slash": preload("res://audio/cast_air_slash.wav"),
 	"hit_air_slash": preload("res://audio/hit_air_slash.wav"),
 	"whirlwind": preload("res://audio/whirlwind.wav"),
-	"updraft": preload("res://audio/updraft.wav"),
+	"rune_shield": preload("res://audio/rune_shield.wav"),
 	"cast_soul_drain": preload("res://audio/cast_soul_drain.wav"),
 	"hit_soul_drain": preload("res://audio/hit_soul_drain.wav"),
 	"cloak": preload("res://audio/cloak.wav"),
@@ -51,6 +59,12 @@ const EFFECTS := {
 	"lose": preload("res://audio/lose.wav"),
 }
 
+const MUSIC := {
+	"music": preload("res://audio/music.wav"),
+	"showdown": preload("res://audio/showdown.wav"),
+}
+
+var _music := {}
 var _drawing: AudioStreamPlayer
 var _settings := ConfigFile.new()
 
@@ -62,7 +76,9 @@ func _ready() -> void:
 			AudioServer.add_bus()
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
 		_apply_volume(bus, volume(bus))
-	_loop(preload("res://audio/music.wav"), "Music", -9.0).play()
+	for tune: String in MUSIC:
+		_music[tune] = _loop(MUSIC[tune], "Music", -9.0)
+	play_music("music")
 	_loop(preload("res://audio/ambience.wav"), "Effects", -10.0).play()
 	_drawing = _loop(preload("res://audio/draw_loop.wav"), "Effects", -60.0)
 
@@ -73,6 +89,14 @@ func _process(delta: float) -> void:
 		_drawing.volume_db -= 120.0 * delta
 		if _drawing.volume_db < -50.0:
 			_drawing.stop()
+
+
+func play_music(tune: String) -> void:
+	for other: String in _music:
+		if other != tune:
+			_music[other].stop()
+	if not _music[tune].playing:
+		_music[tune].play()
 
 
 ## A sound at a place in the arena, so you can hear where the other mage is.

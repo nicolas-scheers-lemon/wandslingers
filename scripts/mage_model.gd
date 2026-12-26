@@ -23,11 +23,22 @@ const LOOKS := [
 
 var wand_tip: MeshInstance3D
 var charged := false
+var item_place: Node3D  # in the free hand
 
 var _ghostly := false
 var worn := {}
 var _look := 0
 var _holding := ""
+var _spare := ""
+var _item := ""
+var _item_left := 0
+var _hold := 0.0  # how far the free arm is up to carry something
+var _reach := 0.0  # and to use it, fading
+var _kick := Vector2.ZERO
+var _drinking := false
+var _slap := 0.0  # from 1, winding up, to 0
+var _whip := Vector2.ZERO  # the head after being slapped
+var _belt: Node3D
 var _charge := [false, false, Color.WHITE]
 var _pet: Node3D
 var _pet_height := 0.0
@@ -37,6 +48,9 @@ var _legs: Array[Dictionary] = []
 var _head: Node3D
 var _hat: Node3D
 var _robe: ShaderMaterial
+var _burning: Array[ShaderMaterial] = []  # everything the damage shows on
+var _burnt := 0.0  # from 0 to 1
+var _smoke: CPUParticles3D
 var _cape: Node3D
 var _cape_cloth: ShaderMaterial
 var _wand_arm: Node3D
@@ -67,10 +81,15 @@ func dress(outfit: Dictionary) -> void:
 	_legs.clear()
 	var ghostly := _ghostly
 	var holding := _holding
+	var spare := _spare
 	var charge := _charge
 	_ghostly = false
 	build(_look, outfit)
 	set_wand(holding)
+	set_spare(spare)
+	var item := _item
+	_item = ""
+	set_item(item, _item_left)
 	set_charge(charge[0], charge[1], charge[2])
 	set_ghostly(ghostly)
 
@@ -97,6 +116,12 @@ func build(look: int, outfit := {}) -> void:
 		_legs.append({"side": side, "thigh": thigh, "shin": shin, "foot": foot})
 
 	_body = _pivot(self, Vector3.ZERO)
+	# What is left when the clothes have burned: a round belly and spotted shorts.
+	var shorts := Outfits.cloth({"cloth": Color(0.92, 0.88, 0.8), "trim": Color(0.85, 0.15, 0.2)}, -9.0, 0.0)
+	_part(_body, _tube(0.13, 0.21, 0.42), skin, Vector3(0, 0.95, 0), Vector3.ZERO, Vector3(1, 1, 0.8))
+	_part(_body, _ball(0.235), skin, Vector3(0, 0.8, -0.01), Vector3.ZERO, Vector3(1, 0.85, 0.85))
+	_part(_body, _tube(0.242, 0.225, 0.17), shorts, Vector3(0, 0.69, 0), Vector3.ZERO, Vector3(1, 1, 0.85))
+	_part(_body, _ball(0.225), shorts, Vector3(0, 0.62, 0), Vector3.ZERO, Vector3(1, 0.5, 0.85))
 	# Short enough to show the knees.
 	_robe = Outfits.cloth(colors, -0.31, 0.11)
 	var robe := _tube(0.17, 0.42, 0.62)
@@ -148,9 +173,12 @@ func build(look: int, outfit := {}) -> void:
 			Outfits.build_extra(_pet, worn.extra)
 
 	_free_arm = _arm(-1.0, colors, skin)
+	item_place = _pivot(_free_arm, Vector3(0, -0.5, 0), Vector3(-90, 0, 0))
 	_wand_arm = _arm(1.0, colors, skin)
 	_wand = _pivot(_wand_arm, Vector3(0, -0.47, 0), Vector3(-75, 0, 0))
 	wand_tip = _part(_wand_arm, _ball(0.09), null, Vector3.ZERO)
+	_belt = _pivot(_body, Vector3(-0.33, 0.62, 0.02), Vector3(8, 0, 24))
+	_belt.scale = Vector3.ONE * 0.85
 	set_wand("")
 	wand_tip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_light = OmniLight3D.new()
@@ -158,6 +186,7 @@ func build(look: int, outfit := {}) -> void:
 	_light.omni_range = 5.0
 	wand_tip.add_child(_light)
 	set_charge(false, false, Color.WHITE)
+	_make_burnable([skin, white, black, shorts])
 
 
 ## The tall pointy hat every mage starts with, in the colours of the robe.
@@ -176,6 +205,90 @@ func set_wand(wand: String) -> void:
 		part.queue_free()
 	Wands.build(_wand, wand)
 	wand_tip.position = _wand.transform * Vector3(0, 0.64, 0) if wand != "" else Vector3(0, -0.62, -0.03)
+
+
+## Clothes burn, faces do not. Wands and pets are left alone too.
+func _make_burnable(spared: Array) -> void:
+	_burning.clear()
+	var scorch := ShaderMaterial.new()
+	scorch.shader = preload("res://shaders/scorch.gdshader")
+	_burning.append(scorch)
+	for part: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		var stuff := part.material_override
+		if part == wand_tip or stuff in spared or _wand.is_ancestor_of(part) or _belt.is_ancestor_of(part) or (_pet and _pet.is_ancestor_of(part)):
+			continue
+		if stuff is ShaderMaterial and stuff.shader == preload("res://shaders/cloth.gdshader"):
+			_burning.append(stuff)
+			if _hat.is_ancestor_of(part):
+				stuff.set_shader_parameter("tatters", 0.0)  # there is no head up there to show
+		else:
+			part.material_overlay = scorch
+	_smoke = Effects._particles(Color(0.07, 0.06, 0.08), 0.09)
+	_smoke.amount = 12
+	_smoke.lifetime = 1.3
+	_smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	_smoke.emission_sphere_radius = 0.25
+	_smoke.direction = Vector3.UP
+	_smoke.spread = 12.0
+	_smoke.gravity = Vector3(0, 0.6, 0)
+	_smoke.initial_velocity_min = 0.5
+	_smoke.initial_velocity_max = 1.0
+	_smoke.position.y = 1.9
+	_smoke.emitting = false
+	add_child(_smoke)
+
+
+## Damage chars your clothes from the hem up to the tip of your hat; healing makes them whole again.
+func show_health(delta: float, health: float) -> void:
+	_burnt = move_toward(_burnt, 1.0 - clampf(health / 100.0, 0.0, 1.0), delta * 1.2)
+	var line := -1000.0
+	if _burnt > 0.01:
+		# First the robe and cape, then the hat; the face in between does not burn.
+		line = (get_parent() as Node3D).global_position.y + scale.y * (remap(_burnt, 0.0, 0.55, 0.35, 1.2) if _burnt < 0.55 else remap(_burnt, 0.55, 1.0, 1.52, 2.35))
+	for cloth in _burning:
+		cloth.set_shader_parameter("burn_line", line)
+	_smoke.emitting = _burnt > 0.68 and is_visible_in_tree()
+
+
+## The other wand you carry hangs on your belt.
+func set_spare(wand: String) -> void:
+	if wand == _spare and _belt.get_child_count() > 0:
+		return
+	_spare = wand
+	for part in _belt.get_children():
+		part.free()
+	if wand != "":
+		Wands.build(_belt, wand)
+
+
+func set_item(item: String, left: int) -> void:
+	if item == _item and left == _item_left:
+		return
+	_item = item
+	_item_left = left
+	for part in item_place.get_children():
+		part.free()
+	Items.build(item_place, item, left)
+	if _ghostly:
+		for part: MeshInstance3D in item_place.get_children():
+			part.transparency = 0.7
+
+
+## The arm goes out to throw or shoot, or up to the mouth.
+func use_item(item: String) -> void:
+	_reach = 1.0
+	_drinking = not Items.DATA[item].has("shot")
+	if item == "pistol":
+		_kick.y += 9.0
+
+
+## The free hand swings from far out to across the body.
+func slap() -> void:
+	_slap = 1.0
+
+
+func get_slapped() -> void:
+	_whip.y = -26.0
 
 
 ## See-through, for your own view of your own cloak.
@@ -209,6 +322,11 @@ func animate(delta: float, motion: Vector3, airborne: bool, raise_wand: bool) ->
 	var moving := clampf(speed / 2.0, 0.0, 1.0)
 	var push := (_flow - before) / maxf(delta, 0.001)  # acceleration drives the loose bits
 	_air = lerpf(_air, 1.0 if airborne else 0.0, _ease(delta, 14.0))
+	_hold = lerpf(_hold, 1.0 if _item != "" else 0.0, _ease(delta, 10.0))
+	_reach = maxf(0.0, _reach - delta * 1.8)
+	_slap = maxf(0.0, _slap - delta * 3.0)
+	_whip = _spring(_whip, 0.0, 110.0, 7.0, delta)
+	_kick = _spring(_kick, 0.0, 180.0, 14.0, delta)
 	_raise = lerpf(_raise, 1.0 if raise_wand else 0.0, _ease(delta, 10.0))
 	if _was_airborne and not airborne:
 		_squash.y -= 3.2
@@ -232,7 +350,10 @@ func animate(delta: float, motion: Vector3, airborne: bool, raise_wand: bool) ->
 	_body.rotation.x = _flow.z / TOP_SPEED * 0.24 + clampf(push.z * 0.004, -0.16, 0.16)
 	_body.rotation.z = -_flow.x / TOP_SPEED * 0.2 - clampf(push.x * 0.004, -0.16, 0.16) + beat * 0.05 * run
 	_body.rotation.y = _twist * 0.5 + beat * 0.16 * run * (1.0 - _raise)
-	_head.rotation = Vector3(-_body.rotation.x * 0.8, -_body.rotation.y, -_body.rotation.z * 0.7)
+	var swing := smoothstep(0.95, 0.45, _slap)  # 0 is wound up, 1 is all the way through
+	var slapping := smoothstep(0.0, 0.3, _slap)
+	_body.rotation.y += lerpf(0.5, -0.8, swing) * slapping
+	_head.rotation = Vector3(-_body.rotation.x * 0.8, -_body.rotation.y - _whip.x, -_body.rotation.z * 0.7 - _whip.x * 0.3)
 
 	_move_legs(delta, speed, run, moving, motion.y)
 	_move_arms(beat * run * (1.0 - _air), motion.y)
@@ -305,6 +426,15 @@ func _move_arms(swing: float, rise: float) -> void:
 	var idle := sin(_time * 1.3) * 0.06
 	_free_arm.rotation.x = 0.45 + idle + swing * 1.05
 	_free_arm.rotation.z = -0.73 - absf(swing) * 0.15 - fling
+	_free_arm.rotation.x = lerpf(_free_arm.rotation.x, 1.0 + idle * 0.5, _hold)
+	_free_arm.rotation.z = lerpf(_free_arm.rotation.z, -1.0, _hold)  # out to the side, where you can see it from behind
+	var used := smoothstep(0.0, 0.6, _reach)
+	_free_arm.rotation.x = lerpf(_free_arm.rotation.x, 2.3 if _drinking else 1.4, used) + _kick.x * 0.5
+	_free_arm.rotation.z = lerpf(_free_arm.rotation.z, 0.25 if _drinking else -0.8, used)
+	var slapping := smoothstep(0.0, 0.3, _slap)
+	_free_arm.rotation.x = lerpf(_free_arm.rotation.x, 1.6, slapping)
+	_free_arm.rotation.z = lerpf(_free_arm.rotation.z, lerpf(-1.7, 0.7, smoothstep(0.95, 0.45, _slap)), slapping)
+	item_place.basis = _free_arm.basis.inverse() * Basis(Vector3.RIGHT, _kick.x).scaled(Vector3.ONE * 1.35)  # upright, facing ahead
 	_wand_arm.rotation.x = lerpf(0.65 - idle - swing * 0.8, 1.5, _raise)
 	_wand_arm.rotation.z = 0.73 + (absf(swing) * 0.1 + fling) * (1.0 - _raise)
 
@@ -350,7 +480,8 @@ func _spring(state: Vector2, target: float, stiffness: float, damping: float, de
 func _arm(side: float, colors: Dictionary, skin: Material) -> Node3D:
 	var arm := _pivot(_body, Vector3(side * 0.17, 1.08, 0), Vector3(40, 0, side * 42))
 	_part(arm, _tube(0.09, 0.17, 0.36), Outfits.cloth(colors, -0.18, 0.07), Vector3(0, -0.18, 0))
-	_part(arm, _tube(0.045, 0.045, 0.2), skin, Vector3(0, -0.36, 0))
+	_part(arm, _ball(0.075), skin, Vector3.ZERO)
+	_part(arm, _tube(0.045, 0.06, 0.46), skin, Vector3(0, -0.23, 0))
 	_part(arm, _ball(0.075), skin, Vector3(0, -0.47, 0))
 	for finger in 3:
 		_part(arm, _ball(0.032), skin, Vector3((finger - 1) * 0.045, -0.53, -0.03), Vector3.ZERO, Vector3(1, 1.7, 1))

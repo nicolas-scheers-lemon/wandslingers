@@ -6,11 +6,15 @@ extends Node
 const PORTAL_REACH := 0.95
 const SHOP_REACH := 1.9
 const RACK_REACH := 1.5
+const BOOK_REACH := 1.9
 
 var game: Game
-var prompt := ""
+var tag := WoodenTag.new()
 
 var cauldron: Cauldron
+var book: Spellbook
+var slate: FriendSlate
+var address := ""  # the last friend you wrote down
 
 var _broken := {}  # pots smashed since your last duel
 var _taken := {}  # loose coins picked up since then
@@ -23,10 +27,13 @@ var _armed := false  # you must step away from a portal before one works again
 var _names: Array = Profile.PRICES.keys()
 
 
+func _ready() -> void:
+	add_child(tag)
+
+
 ## Called when you arrive.
 func open() -> void:
 	_armed = false
-	prompt = ""
 	_trying.clear()
 	_at = -1
 	_restock()
@@ -35,10 +42,11 @@ func open() -> void:
 
 func _physics_process(_delta: float) -> void:
 	var me := game.local_player()
-	if not game.in_lair or me == null:
+	tag.rest()
+	if me == null or game.hud.is_busy():
 		return
-	prompt = ""
-	if game.hud.is_busy():
+	_mark_stand(me)
+	if not game.in_lair:
 		return
 	if me.global_position.y > Lair.CELLAR / 2.0 and me.slots != game.profile.loadout:
 		me.equip(game.profile.loadout, me.slot)
@@ -52,6 +60,8 @@ func _physics_process(_delta: float) -> void:
 		if i >= 0:
 			_visit_rack(me, i, pressed)
 	_visit_tailor(me, pressed)
+	_visit_book(me, pressed)
+	_visit_friends(me, pressed)
 	_visit_portals(me)  # last, as this may leave the lair
 
 
@@ -61,8 +71,6 @@ func _visit_portals(me: Player) -> void:
 		if absf(away.y) > 2.0:
 			continue
 		var distance := Vector2(away.x, away.z).length()
-		if distance < 2.4:
-			prompt = portal.name
 		if distance < PORTAL_REACH + 0.6 and not _armed:
 			return
 		if distance < PORTAL_REACH:
@@ -72,18 +80,66 @@ func _visit_portals(me: Player) -> void:
 	_armed = true
 
 
+func is_reading() -> bool:
+	return (is_instance_valid(book) and book.reading) or (is_instance_valid(slate) and slate.reading)
+
+
+## A wand lying about, in a duel or downstairs.
+func _mark_stand(me: Player) -> void:
+	var stand := game.stand_near(me.global_position, Player.SWAP_RANGE)
+	if game.round_active and stand >= 0 and game.stands[stand].wand != me.wand:
+		tag.hang(game.stands[stand].global_position + Vector3.UP * (2.1 + game.stands[stand].lift), _key())
+
+
+func _key() -> String:
+	return game.hud.key_name(KEY_E)
+
+
+## The signal fire: light it, change where you will meet, put it out. The slate: write or read an address.
+func _visit_friends(me: Player, pressed: bool) -> void:
+	var lair: Lair = game.arena
+	lair.beacon_fire.visible = game.is_hosting()
+	for i in lair.beacon.size():
+		lair.beacon[i].visible = i == game.arena_choice
+		lair.beacon[i].rotation.y += 0.03
+	if me.global_position.distance_to(Lair.BEACON) < 1.8:
+		tag.hang(Lair.BEACON + Vector3.UP * (3.3 if game.is_hosting() else 2.1), _key())
+		if pressed:
+			if not game.is_hosting():
+				game.choose_arena(0)
+				game.host()
+			elif game.arena_choice < Game.LAIR - 1:
+				game.choose_arena(game.arena_choice + 1)
+			else:
+				game.stop_hosting()
+			game.sounds.play("hit_fireball" if game.is_hosting() else "fizzle", -10.0)
+	elif me.global_position.distance_to(Vector3(Lair.SLATE.x, 0, Lair.SLATE.z)) < 1.7:
+		tag.hang(Lair.SLATE + Vector3(0, 1.05, 0.1), _key())
+		if pressed and Time.get_ticks_msec() - slate.closed_at > 200:
+			me.cancel_stroke()
+			slate.open()
+
+func _visit_book(me: Player, pressed: bool) -> void:
+	if me.global_position.distance_to(Lair.DESK) > BOOK_REACH:
+		return
+	tag.hang(Lair.DESK + Vector3.UP * 2.1, _key())
+	if pressed and Time.get_ticks_msec() - book.closed_at > 200:
+		me.cancel_stroke()
+		book.open(me.wand)
+
+
 func _visit_shop(me: Player, i: int, pressed: bool) -> void:
 	var wand: String = _names[i]
-	var title: String = Wands.DATA[wand].name
 	var price: int = Profile.PRICES[wand]
 	if wand in game.profile.owned:
 		return
+	var over: Vector3 = (game.arena as Lair).shop[i].global_position + Vector3.UP * 1.45
 	if game.profile.coins < price:
-		prompt = "%s  %d coins" % [title, price]
+		tag.hang(over, "", price)
 		if pressed:
 			game.sounds.play("fizzle", -4.0)
 		return
-	prompt = "%s  %s  %d coins" % [game.hud.key_name(KEY_E), title, price]
+	tag.hang(over, _key(), price)
 	if pressed and game.profile.buy(wand):
 		game.sounds.play("coin", -4.0)
 		game.sounds.play("pickup", -4.0)
@@ -112,23 +168,22 @@ func _visit_tailor(me: Player, pressed: bool) -> void:
 		return
 	var id := lair.wardrobe[i].id
 	var data: Dictionary = Outfits.DATA[id]
-	var worn: bool = game.profile.outfit[data.kind] == id
 	if arrived:
 		_trying[data.kind] = id
 		_dress(me)
-	var key := game.hud.key_name(KEY_E)
+	var over := lair.wardrobe[i].global_position + Vector3.UP * 2.5
 	if id in game.profile.clothes:
-		prompt = "%s  take off" % key if worn else "%s  %s" % [key, data.name]
+		tag.hang(over, _key())
 		if pressed:
 			game.profile.wear(id)
 			game.sounds.play("pickup", -8.0)
 	elif game.profile.coins < data.price:
-		prompt = "%s  %d coins" % [data.name, data.price]
+		tag.hang(over, "", data.price)
 		if pressed:
 			game.sounds.play("fizzle", -4.0)
 		return
 	else:
-		prompt = "%s  %s  %d coins" % [key, data.name, data.price]
+		tag.hang(over, _key(), data.price)
 		if pressed and game.profile.buy_clothes(id):
 			game.sounds.play("coin", -4.0)
 			game.sounds.play("pickup", -4.0)
@@ -147,18 +202,15 @@ func _dress(me: Player) -> void:
 
 func _visit_rack(me: Player, i: int, pressed: bool) -> void:
 	var wand: String = _names[i]
-	var title: String = Wands.DATA[wand].name
-	var key := game.hud.key_name(KEY_E)
 	if not wand in game.profile.owned:
 		return
+	tag.hang((game.arena as Lair).rack[i].global_position + Vector3(-0.3, 1.95, 0), _key())
 	var into := me.slots.find(wand)
 	if into >= 0:
-		prompt = "%s  hang up" % key
 		if pressed:
 			game.profile.carry("", into)
 	else:
 		into = me.slot if me.wand == "" or not "" in me.slots else me.slots.find("")
-		prompt = "%s  %s" % [key, title]
 		if pressed:
 			game.profile.carry(wand, into)
 	if pressed:
@@ -174,6 +226,8 @@ func _restock() -> void:
 		var mine := wand in game.profile.owned
 		lair.shop[i].hold("" if mine else wand)
 		lair.rack[i].hold(wand if mine and not wand in game.profile.loadout else "")
+	for sum in lair.slates:
+		sum.text = str(game.profile.coins)
 	for stand in lair.wardrobe:
 		stand.show_state(stand.id in game.profile.clothes, stand.id in game.profile.outfit.values())
 
@@ -196,6 +250,17 @@ func _fill_room() -> void:
 	cauldron.position = Lair.CAULDRON
 	cauldron.add_to_group("lair_things")
 	lair.add_child(cauldron)
+	slate = FriendSlate.new()
+	slate.game = game
+	slate.position = Lair.SLATE
+	slate.add_to_group("lair_things")
+	lair.add_child(slate)
+	book = Spellbook.new()
+	book.game = game
+	book.position = Lair.DESK + Vector3(0, 1.06, 0)
+	book.rotation_degrees = Vector3(32, 180, 0)
+	book.add_to_group("lair_things")
+	lair.add_child(book)
 	for i in lair.pots.size():
 		if not _broken.has(i):
 			var pot := Pot.new()

@@ -94,7 +94,7 @@ func _initialize() -> void:
 		got.erase("")
 	_check("you can try every wand and the stands stay full", got.size() == 6 and not game.stands.any(func(s: WandStand) -> bool: return s.wand == ""))
 	_check("the dummy stays put and has no wand", bot.wand == "" and bot.global_position.distance_to(bot.home) < 0.7)
-	bot.push(Vector3(14, 3, 0), 0.0)
+	bot.push(Vector3(14, 3, 0))
 	await create_timer(0.5).timeout
 	var away := bot.global_position.distance_to(bot.home)
 	await create_timer(2.5).timeout

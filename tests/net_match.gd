@@ -45,6 +45,13 @@ func _play() -> void:
 		me.fire_at(Vector3.ZERO)
 		if not await _until(func() -> bool: return me.global_position.distance_to(before) > 2.5, 2.0):
 			return _finish("blink did not move me")
+		# Find the moonstone and throw it at nobody.
+		me.global_position = game.arena.prize_spot
+		if not await _until(func() -> bool: return me.item == "moonstone", 2.0):
+			return _finish("could not pick up the moonstone")
+		me.use_item(Vector3(-15, 0, 3))
+		if not await _until(func() -> bool: return me.item == "" and game.items.spots[-1].item == "", 2.0):
+			return _finish("the moonstone was not used up")
 		await create_timer(0.5).timeout
 		_draw(me, "shield")  # no click: defences go off when drawn
 		if not await _until(func() -> bool: return me.shield > 0.0, 2.0):

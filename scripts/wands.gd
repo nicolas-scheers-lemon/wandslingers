@@ -3,12 +3,12 @@ class_name Wands
 ## Rule of thumb: one attack, one defence, one utility. "" means bare hands.
 
 const DATA := {
-	"": {"name": "Bare hands", "spells": ["spark"], "color": Color(0.8, 0.7, 1.0)},
+	"": {"name": "Bare hands", "spells": ["spark", "leap"], "color": Color(0.8, 0.7, 1.0)},
 	"fire": {"name": "Fire Wand", "spells": ["fireball", "fire_ring", "heal"], "color": Color(1.0, 0.42, 0.1)},
 	"ice": {"name": "Ice Wand", "spells": ["ice", "ice_wall", "skate"], "color": Color(0.45, 0.85, 1.0)},
 	"zap": {"name": "Zap Wand", "spells": ["lightning", "shield", "blink"], "color": Color(1.0, 0.92, 0.35)},
 	"earth": {"name": "Earth Wand", "spells": ["boulder", "stone_skin", "quake"], "color": Color(0.55, 0.8, 0.3)},
-	"wind": {"name": "Wind Wand", "spells": ["air_slash", "whirlwind", "updraft"], "color": Color(0.7, 1.0, 0.85)},
+	"wind": {"name": "Wind Wand", "spells": ["air_slash", "rune_shield", "whirlwind"], "color": Color(0.7, 1.0, 0.85)},
 	"shadow": {"name": "Shadow Wand", "spells": ["soul_drain", "cloak", "swap"], "color": Color(0.65, 0.25, 1.0)},
 }
 

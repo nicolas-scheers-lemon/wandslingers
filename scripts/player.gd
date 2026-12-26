@@ -5,13 +5,14 @@ extends CharacterBody3D
 const SPEED := 6.5
 const JUMP := 6.5
 ## Timers the server counts down and copies to everyone.
-const TIMERS: Array[String] = ["slow_time", "haste_time", "armor_time", "whirl_time", "cloak_time"]
+const TIMERS: Array[String] = ["slow_time", "haste_time", "armor_time", "rune_time", "whirl_time", "cloak_time", "small_time"]
 const GRAVITY := 16.0
 const MOUSE_SENSITIVITY := 0.0025
 const TAP_LENGTH := 12.0
 ## With a spell loaded, a press shorter than this fires it however far the mouse moved.
 const CLICK_MSEC := 200
 const GRAB_RANGE := 1.3  # empty hands take a wand just by walking over it
+const BOT_REACH := 8.0  # how far a bot walks for an item
 const SWAP_RANGE := 2.2  # with a wand in hand you press a key instead
 
 var game: Game
@@ -30,8 +31,14 @@ var shield_time := 0.0
 var slow_time := 0.0
 var haste_time := 0.0
 var armor_time := 0.0  # stone skin: half damage, cannot be shoved
-var whirl_time := 0.0  # whirlwind: sends shots back
+var rune_time := 0.0  # rune shield: sends shots back
+var whirl_time := 0.0  # whirlwind: leaps, floats down and shoves mages away
+var _landing: MeshInstance3D
+var _lost_for := 0.0  # how long the mage at this machine has not been able to see this one
 var cloak_time := 0.0  # shade cloak: unseen
+var small_time := 0.0  # shrunk by a mushroom: harder to hit
+var item := ""  # what the free hand holds; see items.gd
+var item_left := 0
 ## The two wands you carry. "" is an empty slot; with that in hand you cast Magic Bolt.
 var slots: Array[String] = ["", ""]
 var slot := 0
@@ -52,11 +59,13 @@ var _net_yaw := 0.0
 var _ignore_pose_until := 0
 var _pass_through := 0  # physics frames in which other mages cannot bump us
 var _next_grab := 0  # msec
+var _next_item := 0
 var _shove := Vector3.ZERO  # fading push from a hit
-var _glide := 0.0
 var _auras: MageAuras
+var _lights := MageLights.new()
 var _bot_sees := Vector3.ZERO
 var _bot_cast := 2.5
+var _bot_slap := 0.0
 var _bot_turn := 0.0
 var _bot_path_age := 0.0
 var _bot_step := Vector3.ZERO
@@ -80,6 +89,7 @@ func setup(game_: Game, id: int, local: bool, bot: bool, look: int, outfit := {}
 	$Model.build(look, outfit)
 	_auras = MageAuras.new()
 	add_child(_auras)
+	add_child(_lights)
 	if look == 2:
 		_add_dummy_pole()
 	$Model.stepped.connect(func() -> void:
@@ -116,19 +126,28 @@ func reset_to(where: Vector3, yaw: float) -> void:
 	pivot.rotation.x = 0.0
 	velocity = Vector3.ZERO
 	_shove = Vector3.ZERO
-	_glide = 0.0
 	_last_position = where
 	_motion = Vector3.ZERO
 	_net_position = where
 	_net_yaw = yaw
 	cancel_stroke()
 	equip([])
+	hold_item("", 0)
 	_pass_mages()
 	model.rotation = Vector3.ZERO
 
 
 func hand_position() -> Vector3:
 	return model.wand_tip.global_position
+
+
+func item_position() -> Vector3:
+	return model.item_place.global_position
+
+
+## 1, or less while a mushroom has shrunk you.
+func body_size() -> float:
+	return ItemRules.SMALL if small_time > 0.0 else 1.0
 
 
 func is_airborne() -> bool:
@@ -150,29 +169,64 @@ func _ray_down(above: float, length: float) -> Dictionary:
 
 
 func chest_position() -> Vector3:
-	return global_position + Vector3.UP
+	return global_position + Vector3.UP * body_size()
 
 
 ## Distance from this mage's body surface to a line segment (negative = inside).
 func distance_to_segment(a: Vector3, b: Vector3) -> float:
+	var size := body_size()
 	var pts := Geometry3D.get_closest_points_between_segments(
-		a, b, global_position + Vector3.UP * 0.4, global_position + Vector3.UP * 1.5)
-	return pts[0].distance_to(pts[1]) - 0.4
+		a, b, global_position + Vector3.UP * 0.4 * size, global_position + Vector3.UP * 1.5 * size)
+	return pts[0].distance_to(pts[1]) - 0.4 * size
 
 
 func _process(delta: float) -> void:
 	# A cloaked enemy vanishes, but still kicks up dust and makes footsteps.
-	var hidden := cloak_time > 0.0 and not is_local
+	# So does one behind a wall, even if your camera can peek round it.
+	var hidden := not is_local and (cloak_time > 0.0 or _lost_for > 0.25)
+	if is_local and game.keeper.is_reading():
+		hidden = true  # or your own hat would be in the way
 	model.visible = not hidden
+	model.scale = Vector3.ONE * lerpf(model.scale.x, body_size(), minf(1.0, delta * 9.0))
 	model.set_ghostly(cloak_time > 0.0 and is_local)
 	$Shield.visible = shield > 0.0 and not hidden
-	_auras.show_for(armor_time > 0.0 and not hidden, whirl_time > 0.0 and not hidden)
+	_auras.show_for(armor_time > 0.0 and not hidden, whirl_time > 0.0 and not hidden, rune_time > 0.0 and not hidden)
+	_show_lights(delta, hidden)
 	model.animate(delta, basis.inverse() * _motion, is_airborne(), drawing or model.charged)
 	if is_local:
 		game.sounds.set_drawing(drawing)
 
 
+## Health shows on the clothes, mana only while some is missing.
+func _show_lights(delta: float, hidden: bool) -> void:
+	_lights.visible = not hidden
+	_lights.show_state(delta, mana if is_local and mana < 99.5 else -1.0, 0 if game.training else int(game.scores.get(peer_id, 0)))
+	model.show_health(delta, health)
+
+
+func _look_for_others(delta: float) -> void:
+	var foggy := game.round_active and not game.in_lair
+	for other: Player in game.players.values():
+		if other != self:
+			other._lost_for = other._lost_for + delta if foggy and not can_see(other) else 0.0
+
+
+## Whether any part of another mage is in plain view. Magic ice is see-through.
+func can_see(other: Player) -> bool:
+	var eyes := global_position + Vector3.UP * 1.5
+	var side := (other.global_position - global_position).cross(Vector3.UP).normalized() * 0.4
+	for spot: Vector3 in [Vector3.UP * 1.6, Vector3.UP + side, Vector3.UP - side, Vector3.UP * 0.3]:
+		var query := PhysicsRayQueryParameters3D.create(eyes, other.global_position + spot * other.body_size(), 1)
+		var wall := get_world_3d().direct_space_state.intersect_ray(query)
+		if wall.is_empty() or wall.collider.has_meta("zone"):
+			return true
+	return false
+
+
 func _physics_process(delta: float) -> void:
+	if is_local:
+		_look_for_others(delta)
+		_show_landing_spot()
 	if _pass_through > 0:
 		_pass_through -= 1
 		if _pass_through == 0:
@@ -182,12 +236,13 @@ func _physics_process(delta: float) -> void:
 			_bot_think(delta)
 	elif is_local:
 		var input := Vector2.ZERO
-		if game.round_active and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if (game.round_active or game.match_over) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not game.keeper.is_reading():
 			input = Input.get_vector("left", "right", "forward", "back")
-			if Input.is_action_just_pressed("jump") and is_on_floor():
-				velocity.y = JUMP
+			if Input.is_action_just_pressed("jump"):
+				jump()
 		_move(basis * Vector3(input.x, 0, input.y), delta)
 		_reach_for_wand()
+		_reach_for_item()
 		if not game.in_lair:
 			_sync_pose.rpc(global_position, rotation.y)
 	else:
@@ -218,6 +273,40 @@ func _reach_for_wand() -> void:
 		game.request_wand.rpc_id(1, stand)
 
 
+## Walk over an item with a free hand to take it, or press the key to trade.
+func _reach_for_item() -> void:
+	if not game.round_active or Time.get_ticks_msec() < _next_item:
+		return
+	var spot := game.items.nearest(global_position, SWAP_RANGE)
+	if spot < 0:
+		return
+	var close := global_position.distance_to(game.items.spots[spot].global_position) < GRAB_RANGE
+	if (item == "" and close) or (item != "" and Input.is_action_just_pressed("swap")):
+		_next_item = Time.get_ticks_msec() + 300
+		game.items.request_item.rpc_id(1, spot)
+
+
+## Called on every machine when the server changes what is in the free hand.
+func hold_item(new_item: String, left: int) -> void:
+	item = new_item
+	item_left = left
+	model.set_item(item, left)
+
+
+## No use drinking when nothing is missing.
+func can_use_item() -> bool:
+	return item != "" and not (item == "potion" and health >= 100.0) and not (item == "moonwater" and mana >= 99.0)
+
+
+func use_item(target: Vector3) -> void:
+	if item == "" or not game.round_active or drawing:
+		return
+	if can_use_item():
+		game.items.request_use.rpc_id(1, target)
+	else:
+		game.sounds.play("fizzle", -8.0)
+
+
 func _ask_for_slot(wanted: int) -> void:
 	if wanted != slot and not drawing:
 		game.request_slot.rpc_id(1, wanted)
@@ -226,6 +315,7 @@ func _ask_for_slot(wanted: int) -> void:
 ## Called on every machine when the server changes what this mage holds.
 func take_wand(new_wand: String, into := slot) -> void:
 	slots[into] = new_wand
+	model.set_spare(slots[1 - slot])
 	if into == slot:
 		switch_to(slot)
 
@@ -241,6 +331,7 @@ func switch_to(new_slot: int) -> void:
 	slot = new_slot
 	loaded = ""
 	model.set_wand(wand)
+	model.set_spare(slots[1 - slot])
 	show_loaded("")
 
 
@@ -252,21 +343,24 @@ func _move(direction: Vector3, delta: float) -> void:
 	velocity.x = move_toward(velocity.x, target.x, 60.0 * delta)
 	velocity.z = move_toward(velocity.z, target.z, 60.0 * delta)
 	velocity.y -= GRAVITY * delta
-	_glide = maxf(0.0, _glide - delta)
-	if _glide > 0.0:
+	if whirl_time > 0.0:
 		velocity.y = maxf(velocity.y, -2.2)
 	move_and_slide()
 	_keep_in_arena()
 
 
-## Shoved by a hit, or lifted by an updraft. Runs on the machine that moves this mage.
-func push(force: Vector3, glide: float) -> void:
+func jump() -> void:
+	if is_on_floor():
+		velocity.y = Spells.DATA.whirlwind.jump if whirl_time > 0.0 else JUMP
+
+
+## Shoved by a hit, a quake or a whirlwind. Runs on the machine that moves this mage.
+func push(force: Vector3) -> void:
 	_shove += force * Vector3(1, 0, 1)
 	velocity.x += force.x
 	velocity.z += force.z
 	if force.y > 0.0:
 		velocity.y = maxf(velocity.y, 0.0) + force.y
-	_glide = maxf(_glide, glide)
 
 
 ## Moves at once on every machine. Position updates sent before the jump are ignored,
@@ -324,6 +418,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			pressed_at = Time.get_ticks_msec()
 		elif not event.pressed and drawing:
 			finish_stroke()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		if event.pressed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			use_item(aim_point())
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if drawing:
 			stroke.append(stroke[stroke.size() - 1] + event.relative)
@@ -356,12 +453,17 @@ func finish_stroke() -> void:
 		_look(drawn[drawn.size() - 1] - drawn[0])
 		return
 	if length < TAP_LENGTH:
+		slap()
 		return
 	if game.in_lair and game.keeper.cauldron.in_reach(self):
 		# Chores first: here your drawings go into the potion.
 		game.hud.show_result(drawn, game.keeper.cauldron.stir(drawn))
 		return
 	var result := GestureRecognizer.recognize(drawn, Wands.spells(wand))
+	if result.spell == "" and quick:  # a click while turning, not a drawing
+		slap()
+		_look(drawn[drawn.size() - 1] - drawn[0])
+		return
 	game.hud.show_result(drawn, result)
 	if result.spell == "":
 		return
@@ -374,9 +476,15 @@ func finish_stroke() -> void:
 	game.announce_loaded.rpc(loaded, Spells.is_critical(loaded_accuracy))
 
 
+## A click with nothing ready is a slap round the ears.
+func slap() -> void:
+	if game.round_active:
+		game.request_slap.rpc_id(1)
+
+
 func fire_at(target: Vector3) -> void:
 	if loaded == "blink":
-		target = blink_target(loaded_accuracy)
+		target = blink_target(Spells.blink_distance(loaded_accuracy))
 	if _request(loaded, target, loaded_accuracy):
 		loaded = ""
 		game.announce_loaded.rpc("", false)
@@ -386,7 +494,10 @@ func _request(spell: String, target: Vector3, accuracy: float) -> bool:
 	if not game.round_active:
 		return false
 	if mana < Spells.DATA[spell].mana:
-		game.hud.show_no_mana()
+		_lights.refuse()
+		game.sounds.play("fizzle", -8.0)
+		return false
+	if Spells.DATA[spell].has("lift") and is_airborne():
 		return false
 	game.request_cast.rpc_id(1, spell, target, accuracy)
 	return true
@@ -394,31 +505,96 @@ func _request(spell: String, target: Vector3, accuracy: float) -> bool:
 
 ## The world point under the crosshair.
 func aim_point() -> Vector3:
+	var hit := _aim_ray(3)
+	return hit.position if hit.has("normal") else hit.end
+
+
+func _aim_ray(mask: int) -> Dictionary:
 	var forward := -camera.global_basis.z
 	# Start level with the mage so a pillar behind you can't catch the ray.
 	var from := camera.global_position + forward * arm.get_hit_length()
-	var to := from + forward * 80.0
-	var query := PhysicsRayQueryParameters3D.create(from, to, 3, [get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	return hit.position if hit else to
+	var end := from + forward * 80.0
+	var hit := _ray(from, end, mask)
+	hit.end = end
+	return hit
 
 
-## Blink goes the way you are walking, or forward when standing still.
-func blink_target(accuracy: float) -> Vector3:
-	var input := Input.get_vector("left", "right", "forward", "back")
-	if input == Vector2.ZERO:
-		input = Vector2(0, -1)
-	return global_position + (basis * Vector3(input.x, 0, input.y)).normalized() * Spells.blink_distance(accuracy)
+func _ray(from: Vector3, to: Vector3, mask := 1) -> Dictionary:
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, mask, [get_rid()]))
+
+
+## Blink takes you where you look: onto the ground, a roof, or the ledge above a wall.
+func blink_target(reach: float) -> Vector3:
+	var hit := _aim_ray(1)
+	var spot: Vector3 = hit.get("position", hit.end)
+	var away := spot - global_position
+	if away.length() > reach:
+		return _ground_under(global_position + away.normalized() * reach)
+	var normal: Vector3 = hit.normal
+	if normal.y > 0.6:
+		return spot
+	var level := (normal * Vector3(1, 0, 1)).normalized()
+	var ledge := _ledge_above(spot, level)
+	if ledge != Vector3.INF and ledge.distance_to(global_position) <= reach:
+		return ledge
+	return _ground_under(spot + level * 0.6)
+
+
+## The top of a wall, if you aim no more than 2.5 m below it.
+func _ledge_above(spot: Vector3, out: Vector3) -> Vector3:
+	var start := spot + out * 0.3
+	for step: float in [0.5, 1.5, 2.5]:
+		var above := start + Vector3.UP * step
+		var over := above - out * 1.0
+		if _ray(start, above + Vector3.UP * 0.2) or _ray(above, over):
+			continue
+		var top := _ray(over, over + Vector3.DOWN * (step + 1.5))
+		if top and top.normal.y > 0.6 and _fits(top.position):
+			return top.position
+	return Vector3.INF
+
+
+func _ground_under(spot: Vector3) -> Vector3:
+	var hit := _ray(spot + Vector3.UP * 0.3, spot + Vector3.DOWN * 60.0)
+	return hit.position if hit else spot
+
+
+func _fits(spot: Vector3) -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = $Shape.shape
+	query.transform = Transform3D(Basis.IDENTITY, spot + $Shape.position + Vector3.UP * 0.12)
+	query.collision_mask = 1
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
 func blink_to(target: Vector3) -> void:
-	var motion := target - global_position
-	var collision := KinematicCollision3D.new()
-	if test_move(global_transform.translated(Vector3.UP * 0.1), motion, collision):
-		motion = collision.get_travel()
-	global_position += motion
+	var back := ((global_position - target) * Vector3(1, 0, 1)).limit_length(0.4)
+	for i in 4:  # a little nearer if there is no room
+		if _fits(target + back * i):
+			global_position = target + back * i
+			velocity = Vector3.ZERO
+			break
 	_pass_mages()
 	_keep_in_arena()
+
+
+## With Blink prepared, a ring on the ground shows where you will land.
+func _show_landing_spot() -> void:
+	var ready := loaded == "blink"
+	if ready and _landing == null:
+		_landing = MeshInstance3D.new()
+		var ring := TorusMesh.new()
+		ring.outer_radius = 0.6
+		ring.inner_radius = 0.5
+		_landing.mesh = ring
+		_landing.material_override = Effects.glow(Spells.DATA.blink.color)
+		_landing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_landing.top_level = true
+		add_child(_landing)
+	if _landing:
+		_landing.visible = ready
+	if ready:
+		_landing.global_position = blink_target(Spells.blink_distance(loaded_accuracy)) + Vector3.UP * 0.05
 
 
 func show_loaded(spell: String, critical := false) -> void:
@@ -454,6 +630,12 @@ func _bot_think(delta: float) -> void:
 		_bot_turn = 0.0
 		if global_position.distance_to(spot) < GRAB_RANGE * 0.9:
 			game.server_take_wand(peer_id, goal)
+	elif _bot_wants_item():
+		var spot := game.items.spots[game.items.nearest(global_position, BOT_REACH)].global_position
+		_bot_move = _walk_to(spot, delta) * 0.85
+		_bot_turn = 0.0
+		if global_position.distance_to(spot) < GRAB_RANGE * 0.9:
+			game.items.server_take(peer_id, game.items.nearest(global_position, GRAB_RANGE))
 	elif not sees:
 		_bot_move = _walk_to(_bot_sees, delta) * 0.8
 		_bot_turn = 0.0
@@ -462,18 +644,29 @@ func _bot_think(delta: float) -> void:
 		var approach := clampf((to_enemy.length() - 11.0) / 6.0, -1.0, 1.0)
 		_bot_move = basis * Vector3([-1.0, 1.0].pick_random(), 0, -approach).normalized() * 0.7
 	_move(_bot_move, delta)
+	_bot_slap -= delta
+	if _bot_slap <= 0.0 and sees and to_enemy.length() < Game.SLAP.reach:
+		_bot_slap = randf_range(1.0, 2.0)
+		game.server_slap(peer_id)
 	_bot_cast -= delta
+	if _bot_cast <= 0.0 and _bot_use_item(to_enemy.length(), sees):
+		return
 	if _bot_cast <= 0.0 and sees:
 		_bot_cast = randf_range(2.2, 3.6)
 		var spells := Wands.spells(wand)
 		var spell: String = spells[0]
 		if spells.size() > 1:
 			var roll := randf()
-			if wand == "fire" and health < 45.0 and roll < 0.5:
+			if wand == "":
+				if to_enemy.length() < 4.0 and roll < 0.4:
+					spell = "leap"
+			elif wand == "fire" and health < 45.0 and roll < 0.5:
 				spell = "heal"
 			elif wand == "earth" and to_enemy.length() < 7.0 and roll < 0.35:
 				spell = "quake"
-			elif roll > 0.88 and wand not in ["fire", "earth"]:
+			elif wand == "wind" and to_enemy.length() < 4.0 and roll < 0.35:
+				spell = "whirlwind"
+			elif roll > 0.88 and wand not in ["fire", "earth", "wind"]:
 				spell = spells[2]
 			elif roll > 0.7:
 				spell = spells[1]
@@ -481,6 +674,28 @@ func _bot_think(delta: float) -> void:
 		if spell == "blink":
 			aim = global_position + basis.x * [-1.0, 1.0].pick_random() * 8.0
 		game.server_cast(peer_id, spell, aim, 0.25)
+
+
+func _bot_wants_item() -> bool:
+	return item == "" and game.items.nearest(global_position, BOT_REACH) >= 0
+
+
+## Uses what it holds when that makes sense, instead of a spell.
+func _bot_use_item(away: float, sees: bool) -> bool:
+	var good := false
+	match item:
+		"potion": good = health < 65.0
+		"moonwater": good = mana < 30.0
+		"mushroom": good = sees and health < 75.0
+		"lasso": good = sees and away > 5.0 and away < 18.0
+		"bomb", "moonstone": good = sees and away > 4.0 and away < 18.0 and randf() < 0.5
+		"pistol": good = sees and randf() < 0.75
+	if not good or not can_use_item():
+		return false
+	_bot_cast = randf_range(0.6, 1.1) if item == "pistol" else randf_range(1.2, 2.0)
+	var off := 0.4 if item == "lasso" else 0.9
+	game.items.server_use(peer_id, _bot_sees + Vector3(randf_range(-off, off), 0.9 + randf_range(-0.4, 0.4), randf_range(-off, off)))
+	return true
 
 
 func _go_home(delta: float) -> void:

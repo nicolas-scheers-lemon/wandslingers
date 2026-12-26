@@ -10,7 +10,7 @@ var failed := false
 
 
 func _initialize() -> void:
-	create_timer(58.0).timeout.connect(quit.bind(2))
+	create_timer(75.0).timeout.connect(quit.bind(2))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	game = load("res://scenes/main.tscn").instantiate()
 	_check("tests never use the real save", not game.profile._saving)
@@ -28,8 +28,9 @@ func _initialize() -> void:
 	# Shop
 	_walk_up(lair.shop[0], Vector3(1.1, 0, 0))
 	await _use()
-	_check("no coins, no wand", game.profile.owned.is_empty() and "100" in game.keeper.prompt)
+	_check("no coins, no wand", game.profile.owned.is_empty() and game.keeper.tag.price == 100 and game.keeper.tag.key == "" and game.keeper.tag.visible)
 	game.earn(330)
+	_check("the slates chalk up your coins", lair.slates.size() == 2 and lair.slates[0].text == "330" and lair.slates[1].text == "330")
 	await _use()
 	_check("bought the fire wand (%d coins left)" % game.profile.coins, me.wand == "fire" and game.profile.coins == 230)
 	await _use()
@@ -44,6 +45,7 @@ func _initialize() -> void:
 	# Switching
 	await _press("switch")
 	_check("Q switches wands", me.wand == "fire")
+	_check("the other one hangs on your belt", me.model._spare == "ice" and me.model._belt.get_child_count() > 2)
 	me.loaded = "fireball"
 	await _press("slot2")
 	_check("2 takes the second, dropping the loaded spell", me.wand == "ice" and me.loaded == "")
@@ -64,7 +66,7 @@ func _initialize() -> void:
 	_check("a cheater's wands are cleaned up", Profile.clean_loadout(["fire", "fire", "zap"]) == ["fire", ""] and Profile.clean_loadout([7, "nuke"]) == ["", ""])
 
 	# Down the stairs on foot, both ways
-	me.jump_to(Vector3(8.5, 0.05, -0.6))
+	me.jump_to(Vector3(8.5, 0.05, -2.7))
 	me.is_local = false
 	me.set_physics_process(false)
 	await _walk(Vector3(8.5, 0, 7.2))
@@ -72,7 +74,7 @@ func _initialize() -> void:
 	await _walk(Vector3(3, 0, 6))
 	_check("and out into the basement", me.global_position.x < 3.6)
 	await _walk(Vector3(8.5, 0, 7.2))
-	await _walk(Vector3(8.5, 0, -0.8))
+	await _walk(Vector3(8.5, 0, -2.9))
 	_check("and back up (%.2f m)" % me.global_position.y, absf(me.global_position.y) < 0.1)
 	me.is_local = true
 	me.set_physics_process(true)
@@ -178,17 +180,87 @@ func _initialize() -> void:
 	me = game.local_player()
 	_check("pots stay broken when you walk back in", get_nodes_in_group("pots").size() == after)
 
+	# The spellbook
+	for id: String in Spells.DATA:
+		_check("the book explains %s" % id, Spells.about(id).length() > 30 and not "{" in Spells.about(id))
+	var book := game.keeper.book
+	me.jump_to(Vector3(-7.5, 0, 6.6))
+	me.set_physics_process(false)
+	me.velocity = Vector3.ZERO
+	for i in 100:  # walk in from the hall
+		await physics_frame
+		me._move(Vector3(0, 0, 1), 1.0 / 60.0)
+	me.set_physics_process(true)
+	_check("you can walk through the doorway up to the book (%s)" % me.global_position.snapped(Vector3.ONE * 0.1), me.global_position.z > 12.0)
+	_check("you see you can read it", game.keeper.tag.visible and game.keeper.tag.key == "E")
+	await _press("swap")
+	await create_timer(1.1).timeout
+	_check("E leans you over it, at your wand", book.reading and book._camera.current and game.hud.is_busy() and book._names[book._at] == me.wand and not me.model.visible)
+	_check("close enough to read, with fine pixels only on the pages", book._camera.global_position.distance_to(book.global_position) < 1.4 and book._filter.get_shader_parameter("page_rows") >= 900.0 and book._filter.get_shader_parameter("corners")[2].x > 0.5)
+	for i in 8:
+		book.turn_to(book._at + 1)
+	await create_timer(0.6).timeout
+	await create_timer(0.5).timeout
+	var sizes := []
+	book.turn_to(1)
+	for i in 80:
+		await process_frame
+		sizes.append(book._wand_shown)
+		await create_timer(0.012).timeout
+	var jump := 0.0
+	for i in range(1, sizes.size()):
+		jump = maxf(jump, absf(sizes[i] - sizes[i - 1]))
+	_check("the wand sinks and rises without popping (%.2f)" % jump, jump < 0.35 and sizes.min() < 0.1 and sizes[-1] == 1.0)
+	book.turn_to(99)
+	await create_timer(0.6).timeout
+	_check("it stops at the last wand", book._at == Wands.DATA.size() - 1 and not book._leaf.visible)
+	await _press("swap")
+	await create_timer(0.8).timeout
+	_check("E stands you up again, and you stay up", not book.reading and me.camera.current and not game.hud.is_busy() and book._filter.get_shader_parameter("page_rows") == 300.0 and me.model.visible)
+
+	# What shows on the mage itself
+	var line := func() -> float: return me.model._robe.get_shader_parameter("burn_line") - me.global_position.y
+	me.health = 100.0
+	me.mana = 100.0
+	await create_timer(1.2).timeout
+	_check("in good health with full mana, nothing shows", line.call() < -100.0 and not me._lights._drops[0].visible and not me._lights._empty[0].visible)
+	me.set_process(false)
+	for i in 60:
+		me.model.show_health(0.1, 50.0)
+		me._lights.show_state(0.1, 50.0, 1)
+	var half: float = line.call()
+	_check("half your health burns the robe (%.2f m)" % half, half > 0.8 and half < 1.3)
+	_check("half your mana leaves three of five drops", me._lights._drops[2].visible and not me._lights._drops[3].visible and me._lights._empty[4].visible)
+	for i in 60:
+		me.model.show_health(0.1, 10.0)
+	_check("nearly beaten, the hat burns and smokes (%.2f m)" % line.call(), line.call() > 2.0 and me.model._smoke.emitting)
+	me.model.dress(game.profile.outfit)
+	me.model.show_health(0.1, 10.0)
+	_check("new clothes burn just as well", line.call() > 2.0)
+	me.set_process(true)
+
 	# Portals
-	me.jump_to(Vector3(0, 0, -6.9))
+	me.jump_to(Vector3(-2.1, 0, -6.9))
 	await create_timer(0.2).timeout
-	_check("the middle portal opens the online panel", game.hud._online.visible and game.in_lair)
+	var slate := game.keeper.slate
+	_check("the friend portal leans you at the slate, as nobody is on it", slate.reading and game.in_lair and game.hud.is_busy())
+	slate.write("192.168 .1.20\n<b>")
+	_check("only an address sticks to it (%s)" % slate.address, slate.address == "192.168.1.20b")
+	slate.close()
+	await create_timer(0.5).timeout
+	_check("and you stand up again", not slate.reading and me.camera.current)
+	me.jump_to(Lair.BEACON + Vector3(0.3, 0, 1.2))
+	await _use()
+	_check("the signal fire calls a friend", game.is_hosting() and game.in_lair and lair_now.beacon_fire.visible and lair_now.beacon[0].visible)
+	await _use()
+	await _use()
+	_check("and picks where you will meet", game.is_hosting() and game.arena_choice == 2 and lair_now.beacon[2].visible and not lair_now.beacon[0].visible)
+	await _use()
+	_check("until you put it out", not game.is_hosting() and not lair_now.beacon_fire.visible)
 	game.host()
-	_check("hosting lets you wait in the lair", game.is_hosting() and game.in_lair and not game.hud._online.visible)
+	me.jump_to(Vector3(6.3, 0, -4))
 	await create_timer(0.2).timeout
-	_check("and the portal does not reopen until you step away", not game.hud._online.visible)
-	me.jump_to(Vector3(5.2, 0, -4))
-	await create_timer(0.2).timeout
-	me.jump_to(Vector3(5.2, 0, -6.9))
+	me.jump_to(Vector3(6.3, 0, -6.9))
 	await create_timer(0.3).timeout
 	me = game.local_player()
 	_check("the right portal starts a duel in Witchwood", not game.in_lair and game._arena_shown == 1 and not game.is_hosting())
@@ -201,10 +273,26 @@ func _initialize() -> void:
 		game.round_active = true
 		game._server_damage(bot, 500.0)
 	_check("winning pays (%d coins)" % (game.profile.coins - had), game.match_over and game.profile.coins - had == 3 * Game.ROUND_COINS + Game.WIN_COINS)
-	await _press("home")
+	_check("stars over the winner", int(game.scores[1]) == 3)
+	await create_timer(1.6).timeout
+	_check("two portals open after the duel", game._gates.size() == 2)
+	me = game.local_player()
+	me.jump_to(game._gates[1].where + Vector3.UP * 0.1)
+	await create_timer(0.3).timeout
+	_check("one starts a rematch", not game.match_over and game._gates.is_empty() and int(game.scores[1]) == 0)
+	await create_timer(2.2).timeout
+	bot = game.opponent_of(1)
+	bot.set_physics_process(false)
+	for i in 3:
+		game.round_active = true
+		game._server_damage(bot, 500.0)
+	await create_timer(1.6).timeout
+	me.jump_to(game._gates[0].where + Vector3.UP * 0.1)
+	await create_timer(0.3).timeout
 	await create_timer(0.1).timeout
 	_check("a finished duel brings the pots back", get_nodes_in_group("pots").size() == game.arena.pots.size())
-	_check("B goes home", game.in_lair and game.local_player().slots == ["fire", "earth"] and game._arena_shown == Game.LAIR)
+	_check("the other one goes home", game.in_lair and game.local_player().slots == ["fire", "earth"] and game._arena_shown == Game.LAIR)
+	_check("the duel stays behind", game._gates.is_empty() and not game.match_over)
 	game.join("127.0.0.1")
 	await create_timer(0.3).timeout
 	_check("joining shows the waiting screen", game.hud._waiting.visible and not game.in_lair)
@@ -276,6 +364,9 @@ func _press(action: String) -> void:
 	event.pressed = true
 	Input.parse_input_event(event)
 	await create_timer(0.1).timeout
+	var up := event.duplicate()
+	up.pressed = false
+	Input.parse_input_event(up)
 
 
 func _check(what: String, ok: bool) -> void:

@@ -1,0 +1,139 @@
+class_name Items
+## Things you find lying around in a duel. You carry one, in your free hand, and use it with the right
+## mouse button. The first three turn up everywhere; the rest belong to one arena (see "finds" and
+## "prize" in the arena scripts). What they do is in item_rules.gd.
+
+const EVERYWHERE: Array[String] = ["potion", "moonwater", "bomb"]
+
+## "uses" is how often you can use it, "every" the seconds in between.
+const DATA := {
+	"potion": {"name": "Healing brew", "amount": 30.0, "color": Color(1.0, 0.25, 0.3)},
+	"moonwater": {"name": "Moon water", "color": Color(0.35, 0.65, 1.0)},
+	"bomb": {"name": "Skull bomb", "shot": "bomb", "color": Color(1.0, 0.55, 0.15)},
+	# High Moon
+	"pistol": {"name": "Hex pistol", "shot": "bullet", "uses": 6, "every": 0.35, "color": Color(0.75, 0.4, 1.0)},
+	"lasso": {"name": "Lasso", "shot": "lasso", "color": Color(1.0, 0.8, 0.4)},
+	# Witchwood
+	"mushroom": {"name": "Shrinking mushroom", "duration": 8.0, "color": Color(1.0, 0.35, 0.3)},
+	# Moon Ring
+	"moonstone": {"name": "Moonstone", "shot": "moonstone", "color": Color(0.8, 0.9, 1.0)},
+}
+
+## What flies when you throw or shoot one. These work like the attacks in spells.gd.
+const SHOTS := {
+	"bullet": {"damage": 8.0, "speed": 75.0, "splash": 0.05, "burst": 0.35, "size": 0.15, "knock": 2.0, "life": 1.2,
+		"sound": "gunshot", "hit_sound": "ricochet", "color": Color(1.0, 0.8, 0.35)},
+	"bomb": {"damage": 26.0, "speed": 15.0, "splash": 3.6, "burst": 2.6, "gravity": 16.0, "knock": 9.0, "tumbles": true,
+		"sound": "throw", "hit_sound": "boom", "color": Color(1.0, 0.5, 0.12)},
+	"lasso": {"damage": 4.0, "speed": 28.0, "splash": 0.05, "burst": 0.6, "size": 0.7, "pull": 48.0, "life": 0.9,
+		"sound": "throw", "hit_sound": "blocked", "color": Color(1.0, 0.8, 0.4)},
+	"moonstone": {"damage": 30.0, "speed": 18.0, "splash": 3.6, "gravity": 14.0, "falls": 1.1, "tumbles": true,
+		"sound": "throw", "hit_sound": "ready", "color": Color(0.8, 0.9, 1.0)},
+}
+
+
+static func uses(item: String) -> int:
+	return DATA[item].get("uses", 1) if item != "" else 0
+
+
+## The numbers of anything that flies, whether it is a spell or came from an item.
+static func shot(id: String) -> Dictionary:
+	return SHOTS[id] if SHOTS.has(id) else Spells.DATA[id]
+
+
+## Adds the item's parts to a node: standing up along +Y, facing -Z, held around the origin.
+static func build(parent: Node3D, item: String, left := 6) -> void:
+	if item == "":
+		return
+	var glow := Effects.glow(DATA[item].color)
+	match item:
+		"potion":  # a round flask with a cork
+			_put(parent, _ball(0.12), glow, Vector3(0, 0.04, 0))
+			_put(parent, _tube(0.04, 0.05, 0.12), _matte(Color(0.75, 0.6, 0.6)), Vector3(0, 0.17, 0))
+			_put(parent, _tube(0.05, 0.04, 0.06), _matte(Color(0.5, 0.33, 0.2)), Vector3(0, 0.25, 0))
+		"moonwater":  # a tall blue bottle with a moon on the stopper
+			_put(parent, _tube(0.07, 0.085, 0.24, 6), glow, Vector3(0, 0.05, 0))
+			_put(parent, _tube(0.03, 0.06, 0.08, 6), _matte(Color(0.5, 0.6, 0.8)), Vector3(0, 0.21, 0))
+			_put(parent, _ball(0.05), _matte(Color(0.95, 0.93, 0.8)), Vector3(0, 0.28, 0))
+		"bomb":  # grins, and its fuse is already burning
+			var iron := _matte(Color(0.1, 0.09, 0.13))
+			var bone := _matte(Color(0.95, 0.9, 0.78))
+			_put(parent, _ball(0.15), iron, Vector3(0, 0.05, 0))
+			_put(parent, _tube(0.05, 0.05, 0.05), iron, Vector3(0, 0.2, 0))
+			_put(parent, _tube(0.012, 0.012, 0.12), bone, Vector3(0.03, 0.26, 0), Vector3(0, 0, -28))
+			_put(parent, _ball(0.035), glow, Vector3(0.06, 0.32, 0))
+			for back: float in [-1.0, 1.0]:  # a face on both sides
+				for side: float in [-1.0, 1.0]:
+					_put(parent, _ball(0.036), bone, Vector3(side * 0.055, 0.08, back * 0.128))
+				_put(parent, BoxMesh.new(), bone, Vector3(0, -0.01, back * 0.135), Vector3.ZERO, Vector3(0.11, 0.03, 0.02))
+		"pistol":  # far too big, with a drum whose rounds go dark as you spend them
+			var steel := _matte(Color(0.3, 0.28, 0.36))
+			var brass := _matte(Color(0.75, 0.52, 0.2))
+			_put(parent, BoxMesh.new(), _matte(Color(0.4, 0.2, 0.12)), Vector3(0, -0.02, 0.05), Vector3(-22, 0, 0), Vector3(0.075, 0.24, 0.1))
+			_put(parent, BoxMesh.new(), steel, Vector3(0, 0.14, -0.06), Vector3.ZERO, Vector3(0.07, 0.1, 0.26))
+			_put(parent, _tube(0.12, 0.12, 0.16, 10), steel, Vector3(0, 0.14, -0.08), Vector3(90, 0, 0))
+			_put(parent, _tube(0.042, 0.042, 0.42), steel, Vector3(0, 0.17, -0.36), Vector3(90, 0, 0))
+			_put(parent, _tube(0.06, 0.06, 0.05), brass, Vector3(0, 0.17, -0.56), Vector3(90, 0, 0))
+			_put(parent, BoxMesh.new(), brass, Vector3(0, 0.25, 0.07), Vector3(-30, 0, 0), Vector3(0.03, 0.1, 0.04))
+			for i in 6:
+				var turn := TAU * i / 6.0
+				_put(parent, _ball(0.036), Effects.glow(Color(1.0, 0.7, 0.2)) if i < left else _matte(Color(0.05, 0.04, 0.06)), Vector3(sin(turn) * 0.08, 0.14 + cos(turn) * 0.08, 0.005))
+		"lasso":  # three loops of rope
+			var rope := _matte(Color(0.8, 0.6, 0.32))
+			for i in 3:
+				var loop := TorusMesh.new()
+				loop.inner_radius = 0.15
+				loop.outer_radius = 0.19
+				loop.rings = 14
+				loop.ring_segments = 6
+				_put(parent, loop, rope if i != 1 else glow, Vector3(0, i * 0.035 - 0.03, 0), Vector3(i * 6 - 6, 0, 5 - i * 5))
+			_put(parent, _tube(0.018, 0.018, 0.2), rope, Vector3(0.19, -0.08, 0), Vector3(0, 0, 14))
+		"mushroom":
+			var spots := _matte(Color(0.98, 0.93, 0.82))
+			_put(parent, _tube(0.05, 0.07, 0.2), spots, Vector3(0, 0, 0))
+			_put(parent, _tube(0.05, 0.17, 0.12, 9), glow, Vector3(0, 0.14, 0))
+			_put(parent, _ball(0.05), glow, Vector3(0, 0.2, 0), Vector3.ZERO, Vector3(1, 0.5, 1))
+			for i in 5:
+				_put(parent, _ball(0.028), spots, Vector3(sin(i * 1.26) * 0.115, 0.15, cos(i * 1.26) * 0.115))
+		"moonstone":  # a lump of moon, craters and all
+			_put(parent, _ball(0.15), glow, Vector3(0, 0.05, 0), Vector3(0, 0, 20), Vector3(1, 0.85, 0.95))
+			for spot: Vector3 in [Vector3(0.08, 0.12, 0.1), Vector3(-0.1, 0.05, 0.1), Vector3(0.1, 0.02, -0.1), Vector3(-0.06, 0.13, -0.09), Vector3(0.0, -0.03, 0.13)]:
+				_put(parent, _ball(0.036), _matte(Color(0.45, 0.5, 0.62)), spot)
+
+
+static func _matte(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.8
+	m.emission_enabled = true  # a touch, so it can be seen in the dark
+	m.emission = color * 0.25
+	return m
+
+
+static func _tube(top: float, bottom: float, height: float, sides := 8) -> CylinderMesh:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = top
+	mesh.bottom_radius = bottom
+	mesh.height = height
+	mesh.radial_segments = sides
+	mesh.rings = 1
+	return mesh
+
+
+static func _ball(radius: float) -> SphereMesh:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mesh.radial_segments = 8
+	mesh.rings = 4
+	return mesh
+
+
+static func _put(parent: Node3D, mesh: Mesh, material: Material, where: Vector3, degrees := Vector3.ZERO, size := Vector3.ONE) -> void:
+	var m := MeshInstance3D.new()
+	m.mesh = mesh
+	m.material_override = material
+	m.position = where
+	m.rotation_degrees = degrees
+	m.scale = size
+	parent.add_child(m)

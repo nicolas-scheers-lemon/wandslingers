@@ -15,11 +15,16 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[gui]
+theme/custom_font="res://fonts/quill.fnt"
+theme/default_font_multichannel_signed_distance_field=false
+
 [layer_names]
 3d_physics/layer_1="world"
 3d_physics/layer_2="mages"
 
 [rendering]
+textures/canvas_textures/default_texture_filter=0
 ; Needed to build for Macs with Apple chips.
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1

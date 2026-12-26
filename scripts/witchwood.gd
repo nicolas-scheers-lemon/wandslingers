@@ -22,6 +22,9 @@ func _init() -> void:
 	spawns = [Vector3(0, 0, 15), Vector3(0, 0, -15)]
 	# In the hut, over the cauldron and up in the treehouse.
 	stands = [HUT, Vector3.ZERO, Vector3(10.9, DECK, 0)]
+	item_pairs = [Vector3(5.5, 0, 5.5), Vector3(-6, 0, 5)]
+	prize = "mushroom"
+	prize_spot = Vector3(5.5, 0, 0)
 	test_stands = []
 	for i in 6:
 		test_stands.append(_on_circle(TAU * (i + 0.5) / 6.0, 3.2))
@@ -122,7 +125,7 @@ func _build_hut(root: Node3D) -> void:
 		_add(hut, _blob(), _material(brew, 1.4), Vector3(-2.72, 1.83, -1.0 + i * 0.4), Vector3.ZERO, Vector3(0.17, 0.24, 0.17))
 
 
-# --- Treehouse: a ramp from each side, or an updraft straight onto the deck ---
+# --- Treehouse: a ramp from each side, or a whirlwind leap straight onto the deck ---
 
 func _build_treehouse(root: Node3D) -> void:
 	var tree := Node3D.new()

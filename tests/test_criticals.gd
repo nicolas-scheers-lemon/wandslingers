@@ -29,17 +29,17 @@ func _initialize() -> void:
 		me.health = 20.0
 		me.wand = "fire"
 		game.server_cast(1, "heal", Vector3.ZERO, accuracy)
-		_near("heal at %d%%" % roundi(accuracy * 100), me.health - 20.0, 25.0 * Spells.power(accuracy))
+		_near("heal at %d%%" % roundi(accuracy * 100), me.health - 20.0, Spells.DATA.heal.amount * Spells.power(accuracy))
 		await create_timer(0.4).timeout
 		me.mana = 100.0
 		me.wand = "zap"
 		game.server_cast(1, "shield", Vector3.ZERO, accuracy)
-		_near("shield at %d%%" % roundi(accuracy * 100), me.shield, 40.0 * Spells.power(accuracy))
+		_near("shield at %d%%" % roundi(accuracy * 100), me.shield, Spells.DATA.shield.absorb * Spells.power(accuracy))
 		await create_timer(0.4).timeout
 		me.mana = 100.0
 		me.global_position = Vector3(0, 0, 8.5)
-		game.server_cast(1, "blink", Vector3(0, 0, -40), accuracy)
-		_near("blink at %d%%" % roundi(accuracy * 100), 8.5 - me.global_position.z, 12.0 if accuracy >= 0.75 else 8.0)
+		game.server_cast(1, "blink", Vector3(0, 0, -60), accuracy)
+		_near("blink at %d%%" % roundi(accuracy * 100), 8.5 - me.global_position.z, minf(Spells.blink_distance(accuracy), 8.5 + game.arena.radius))  # the edge stops you
 	quit(1 if failed else 0)
 
 

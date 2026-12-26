@@ -1,90 +1,66 @@
 class_name Hud
 extends CanvasLayer
-## Bars, wand slots, spellbook, the online duel panel and the drawing overlay. Built in code to keep it in one place.
+## The little that is drawn on the screen itself: the shape you draw, the shapes your wand knows, a dot to
+## aim with, and a sheet of parchment behind Escape. Everything else is in the world: see mage_lights.gd,
+## wooden_tag.gd and friend_slate.gd.
 
-signal host_pressed
-signal join_pressed(address: String)
-signal stop_hosting_pressed
-signal arena_pressed
 signal leave_pressed
 
-var _online: Control
-var _host_button: Button
-var _stop_button: Button
-var _hosting: Label
-var _coins: Label
-var _gain: Label
-var _gain_tween: Tween
-var _slots: Array[Label] = []
-var _leave_button: Button
-var _arena_button: Button
-var _waiting: Control
-var _waiting_label: Label
+const INK := Color(0.16, 0.07, 0.05)
+
+var _under := CanvasLayer.new()  # below the pixel filter, so it gets the same big pixels as the world
 var _game_ui: Control
-var _pause: Control
-var _banner: Label
-var _score: Label
-var _crosshair: Label
+var _waiting: ColorRect
+var _pause: ColorRect
+var _leave_button: Button
+var _crosshair: ShapeView
 var _stroke_view: ShapeView
 var _hurt: ColorRect
-var _bars := {}
 var _cards := {}
 var _book: VBoxContainer
 var _book_wand := "none"
-var _prompt: Label
-var _banner_tween: Tween
 var _stroke_tween: Tween
+var _letter: Node3D
 
 @onready var game: Game = get_parent()
 
 
 func _ready() -> void:
+	_under.layer = -1
+	add_child(_under)
 	_build_game_ui()
-	_build_online()
+	_build_pause()
+	_waiting = _full(_under, ColorRect.new())
+	_waiting.material = ShaderMaterial.new()
+	_waiting.material.shader = preload("res://shaders/tunnel.gdshader")
 	_waiting.hide()
-	_online.hide()
 
 
 func _process(_delta: float) -> void:
 	var me := game.local_player()
 	if me == null:
 		return
-	var enemy := game.opponent_of(me.peer_id)
-	_bars.health.value = me.health
-	_bars.mana.value = me.mana
-	_coins.text = str(game.profile.coins)
-	for i in 2:
-		var held := me.slots[i]
-		_slots[i].visible = me.slots != ["", ""]
-		_slots[i].text = Wands.DATA[held].name.trim_suffix(" Wand") if held != "" else ""
-		_slots[i].modulate = Wands.DATA[held].color.lightened(0.3) if i == me.slot else Color(0.6, 0.6, 0.68, 0.75)
-		_slots[i].get_theme_stylebox("normal").border_color.a = 1.0 if i == me.slot else 0.0
-	_bars.enemy.visible = enemy != null and (not game.training or enemy.health < 100.0)
-	_score.visible = enemy != null and not game.training
-	if enemy:
-		_bars.enemy.value = enemy.health
-		_score.text = "%d  :  %d" % [game.scores.get(me.peer_id, 0), game.scores.get(enemy.peer_id, 0)]
 	if me.wand != _book_wand:
 		_fill_book(me.wand)
-	_prompt.text = _wand_prompt(me)
 	for id: String in _cards:
-		_cards[id].modulate.a = 1.0 if me.mana >= Spells.DATA[id].mana else 0.35
+		_cards[id].modulate.a = 1.0 if me.mana >= Spells.DATA[id].mana else 0.3
+		_light_card(id, id == me.loaded, Spells.is_critical(me.loaded_accuracy))
 	# The crosshair glows in the colour of the spell that is ready to fire.
 	_crosshair.modulate = Spells.DATA[me.loaded].color.lightened(0.2) if me.loaded != "" else Color.WHITE
-	_crosshair.scale = Vector2.ONE * (1.6 if me.loaded != "" else 1.0)
+	_crosshair.scale = Vector2.ONE * (1.7 if me.loaded != "" else 1.0)
 
 
-func _wand_prompt(me: Player) -> String:
-	if not game.round_active:
-		return ""
-	if game.in_lair and game.keeper.prompt != "":
-		return game.keeper.prompt
-	var stand := game.stand_near(me.global_position, Player.SWAP_RANGE)
-	if stand >= 0:
-		var there := game.stands[stand].wand
-		if there != me.wand:
-			return "%s  %s" % [key_name(KEY_E), Wands.DATA[there].name]
-	return ""
+## On the way to a friend there is no mage to listen to the keys.
+func _unhandled_input(event: InputEvent) -> void:
+	if _waiting.visible and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		leave_pressed.emit()
+
+
+## The shape of the spell that is ready to fire glows and pulses, faster if it is a critical.
+func _light_card(id: String, on: bool, critical: bool) -> void:
+	var icon: ShapeView = _cards[id].get_child(0)
+	icon.set_glow(0.7 + 0.3 * sin(Time.get_ticks_msec() / (70.0 if critical else 160.0)) if on else 0.0)
 
 
 ## Shows only the spells of the wand you hold.
@@ -99,48 +75,70 @@ func _fill_book(wand: String) -> void:
 
 # --- Screens ---
 
-func show_online(hosting: bool) -> void:
-	_host_button.visible = not hosting
-	_arena_button.visible = not hosting
-	_stop_button.visible = hosting
-	_online.show()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-
-
-func close_online() -> void:
-	_online.hide()
-
-
-## A panel is open, so keys and portals should do nothing.
+## You are busy with something, so keys and portals should do nothing.
 func is_busy() -> bool:
-	return _online.visible or _pause.visible or _waiting.visible
+	return game.keeper.is_reading() or _pause.visible or _waiting.visible
 
 
-## Shown at the top while you wait for a friend; "" hides it.
-func show_hosting(text: String) -> void:
-	_hosting.text = text
+## Nothing in the way while you read.
+func set_reading(on: bool) -> void:
+	_game_ui.visible = not on
 
 
-func show_waiting(text: String) -> void:
-	_online.hide()
+func show_waiting() -> void:
 	_game_ui.hide()
+	_pause.hide()
 	_waiting.show()
-	_waiting_label.text = text
 
 
 func show_game() -> void:
-	_online.hide()
 	_waiting.hide()
 	_game_ui.show()
-	_leave_button.text = "Quit" if game.in_lair else "Back to the lair"
+	_leave_button.text = "Stop playing" if game.in_lair else "Go home"
 
 
 func set_paused(paused: bool) -> void:
 	_pause.visible = paused
 
 
-func set_arena_name(arena_name: String) -> void:
-	_arena_button.text = "Arena: %s" % arena_name
+## News arrives as a letter that drops in front of you.
+func show_letter(text: String) -> void:
+	if is_instance_valid(_letter):
+		_letter.queue_free()
+	_letter = null
+	if text == "" or game.local_player() == null:
+		return
+	_letter = Node3D.new()
+	game.local_player().camera.add_child(_letter)
+	var words := WoodenTag.chalk(0.0105)
+	words.text = text
+	words.width = 86
+	words.alpha_cut = Label3D.ALPHA_CUT_DISABLED
+	words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	words.modulate = INK
+	words.position.z = 0.01
+	words.no_depth_test = true
+	words.render_priority = 3
+	_letter.add_child(words)
+	for part: Array in [[Vector3(1.06, 0.46, 1), Color(0.32, 0.18, 0.09), 1], [Vector3(1.02, 0.42, 1), Color(0.76, 0.62, 0.4), 2]]:
+		var sheet := MeshInstance3D.new()
+		sheet.mesh = QuadMesh.new()
+		sheet.scale = part[0]
+		var paper := StandardMaterial3D.new()
+		paper.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		paper.albedo_color = part[1]
+		paper.no_depth_test = true
+		paper.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		paper.render_priority = part[2]
+		sheet.material_override = paper
+		_letter.add_child(sheet)
+	_letter.position = Vector3(0, 1.2, -1.0)
+	_letter.rotation_degrees.z = 14.0
+	var fall := _letter.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	fall.tween_property(_letter, "position:y", 0.3, 0.6)
+	fall.parallel().tween_property(_letter, "rotation_degrees:z", -2.0, 0.6)
+	fall.tween_property(_letter, "position:y", 1.2, 0.5).set_delay(3.5).set_ease(Tween.EASE_IN)
+	fall.tween_callback(_letter.queue_free)
 
 
 # --- Feedback ---
@@ -171,89 +169,12 @@ func _centred(stroke: PackedVector2Array) -> PackedVector2Array:
 	return out
 
 
-func banner(text: String, color: Color, duration := 0.0) -> void:
-	if _banner_tween:
-		_banner_tween.kill()
-	_banner.text = text
-	_banner.modulate = color
-	if duration > 0.0:
-		_banner_tween = create_tween()
-		_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.3).set_delay(duration)
-
-
-func show_no_mana() -> void:
-	game.sounds.play("fizzle", -8.0)
-	_bars.mana.modulate = Color(3.0, 0.8, 0.8)
-	create_tween().tween_property(_bars.mana, "modulate", Color.WHITE, 0.5)
-
-
-func show_gain(coins: int) -> void:
-	if _gain_tween:
-		_gain_tween.kill()
-	_gain.text = "+%d" % coins
-	_gain.modulate = Color(1.0, 0.85, 0.35)
-	_gain_tween = create_tween()
-	_gain_tween.tween_property(_gain, "modulate:a", 0.0, 0.5).set_delay(1.8)
-
-
 func hurt() -> void:
 	_hurt.color.a = 0.3
 	create_tween().tween_property(_hurt, "color:a", 0.0, 0.4)
 
 
-func damage_number(player: Player, amount: float, critical: bool) -> void:
-	var label := Label3D.new()
-	label.text = str(roundi(amount))
-	label.font_size = 96
-	label.outline_size = 24
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	label.modulate = Color(1, 0.85, 0.3) if amount >= 0.5 else Color(0.5, 0.75, 1.0)
-	if critical and amount >= 0.5:
-		label.text += "!"
-		label.font_size = 144
-		label.modulate = Color(1.0, 0.45, 0.15)
-	game.effects.add_child(label)
-	label.global_position = player.global_position + Vector3.UP * 2.5
-	var tween := label.create_tween()
-	tween.tween_property(label, "position:y", label.position.y + 1.2, 0.8)
-	tween.tween_callback(label.queue_free)
-
-
 # --- Building ---
-
-func _label(parent: Node, size: int, preset: Control.LayoutPreset, offset := Vector2.ZERO) -> Label:
-	var l := Label.new()
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_constant_override("outline_size", 8)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(l)
-	l.set_anchors_and_offsets_preset(preset)
-	l.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	l.grow_vertical = Control.GROW_DIRECTION_BOTH
-	l.position += offset
-	return l
-
-
-func _bar(parent: Node, color: Color, preset: Control.LayoutPreset, rect: Rect2) -> ProgressBar:
-	var b := ProgressBar.new()
-	b.show_percentage = false
-	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for part: Array in [["fill", color], ["background", Color(0, 0, 0, 0.55)]]:
-		var style := StyleBoxFlat.new()
-		style.bg_color = part[1]
-		style.set_corner_radius_all(5)
-		b.add_theme_stylebox_override(part[0], style)
-	parent.add_child(b)
-	b.set_anchors_preset(preset)
-	b.offset_left = rect.position.x
-	b.offset_top = rect.position.y
-	b.offset_right = rect.end.x
-	b.offset_bottom = rect.end.y
-	return b
-
 
 func _full(parent: Node, control: Control) -> Control:
 	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -263,93 +184,75 @@ func _full(parent: Node, control: Control) -> Control:
 
 
 func _build_game_ui() -> void:
-	_game_ui = _full(self, Control.new())
+	_game_ui = _full(_under, Control.new())
 	_hurt = _full(_game_ui, ColorRect.new())
 	_hurt.color = Color(1, 0, 0, 0)
 	_stroke_view = _full(_game_ui, ShapeView.new())
+	_stroke_view.width = 6.0
 
-	_bars.enemy = _bar(_game_ui, Color(0.9, 0.25, 0.25), Control.PRESET_CENTER_TOP, Rect2(-220, 24, 440, 18))
-	_score = _label(_game_ui, 28, Control.PRESET_CENTER_TOP, Vector2(0, 48))
-	_bars.health = _bar(_game_ui, Color(0.3, 0.85, 0.4), Control.PRESET_BOTTOM_LEFT, Rect2(24, -70, 300, 20))
-	_bars.mana = _bar(_game_ui, Color(0.3, 0.5, 1.0), Control.PRESET_BOTTOM_LEFT, Rect2(24, -42, 300, 16))
+	_crosshair = ShapeView.new()
+	_crosshair.width = 5.0
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_game_ui.add_child(_crosshair)
+	_crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_crosshair.show_points(PackedVector2Array([Vector2(-3.5, 0), Vector2(3.5, 0)]), Color.WHITE)
 
-	_crosshair = _label(_game_ui, 26, Control.PRESET_CENTER)
-	_crosshair.text = "+"
-	_crosshair.resized.connect(func() -> void: _crosshair.pivot_offset = _crosshair.size / 2.0)
-	_banner = _label(_game_ui, 56, Control.PRESET_CENTER, Vector2(0, -150))
+	_book = VBoxContainer.new()
+	_book.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_book.add_theme_constant_override("separation", 14)
+	_game_ui.add_child(_book)
+	_book.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	_book.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_book.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_book.offset_right = -28
 
-	var book := VBoxContainer.new()
-	book.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_game_ui.add_child(book)
-	book.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	book.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	book.grow_vertical = Control.GROW_DIRECTION_BOTH
-	book.offset_right = -20
-	_book = book
-	_prompt = _label(_game_ui, 20, Control.PRESET_CENTER_BOTTOM, Vector2(0, -34))
-	_hosting = _label(_game_ui, 20, Control.PRESET_CENTER_TOP, Vector2(0, 92))
-	_hosting.modulate = Color(1.0, 0.8, 0.5)
 
-	var purse := Panel.new()
-	var gold := StyleBoxFlat.new()
-	gold.bg_color = Color(1.0, 0.76, 0.2)
-	gold.border_color = Color(0.75, 0.45, 0.1)
-	gold.set_border_width_all(3)
-	gold.set_corner_radius_all(11)
-	purse.add_theme_stylebox_override("panel", gold)
-	purse.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	purse.position = Vector2(24, 26)
-	purse.size = Vector2(22, 22)
-	_game_ui.add_child(purse)
-	_coins = _label(_game_ui, 24, Control.PRESET_TOP_LEFT, Vector2(54, 20))
-	_coins.grow_horizontal = Control.GROW_DIRECTION_END
-	_coins.modulate = Color(1.0, 0.82, 0.35)
-	_gain = _label(_game_ui, 24, Control.PRESET_TOP_LEFT, Vector2(54, 52))
-	_gain.grow_horizontal = Control.GROW_DIRECTION_END
-
-	var row := VBoxContainer.new()
+func _spell_card(id: String) -> Control:
+	var spell: Dictionary = Spells.DATA[id]
+	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_game_ui.add_child(row)
-	row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	row.offset_right = -20
-	row.offset_bottom = -20
-	for i in 2:
-		var held := Label.new()
-		held.custom_minimum_size = Vector2(190, 34)
-		held.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		held.add_theme_font_size_override("font_size", 17)
-		var box := StyleBoxFlat.new()
-		box.bg_color = Color(0.04, 0.03, 0.08, 0.65)
-		box.set_corner_radius_all(6)
-		box.set_border_width_all(2)
-		box.border_color = Color.WHITE
-		box.content_margin_left = 12
-		held.add_theme_stylebox_override("normal", box)
-		row.add_child(held)
-		_slots.append(held)
+	var icon := ShapeView.new()
+	icon.custom_minimum_size = Vector2(62, 62)
+	icon.width = 4.5
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pts := PackedVector2Array()
+	for p in Spells.shape_points(id):
+		pts.append(p * 46.0 + Vector2(8, 8))
+	# Keep dark spells readable against the night.
+	icon.show_points(pts, spell.color.lightened(clampf(0.75 - spell.color.get_luminance(), 0.0, 0.5)))
+	row.add_child(icon)
+	_cards[id] = row
+	return row
 
-	_pause = VBoxContainer.new()
-	_game_ui.add_child(_pause)
-	_pause.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_pause.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	var resume := _button("Resume", func() -> void: game.set_mouse_captured(true))
-	_pause.add_child(resume)
+
+## The one thing that is not in the world: you need a way out of it.
+func _build_pause() -> void:
+	_pause = ColorRect.new()
+	add_child(_pause)
+	_pause.size = Vector2(440, 480)
+	_pause.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
+	_pause.material = ShaderMaterial.new()
+	_pause.material.shader = preload("res://shaders/parchment.gdshader")
+	_pause.material.set_shader_parameter("size", _pause.size)
+	var box := VBoxContainer.new()
+	_pause.add_child(box)
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 52)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(_button("Carry on", func() -> void: game.set_mouse_captured(true)))
 	_leave_button = _button("", func() -> void:
 		if game.in_lair:
 			get_tree().quit()
 		else:
 			leave_pressed.emit())
-	_pause.add_child(_leave_button)
-	_pause.add_child(_volume_slider("Music"))
-	_pause.add_child(_volume_slider("Effects"))
+	box.add_child(_leave_button)
+	box.add_child(_volume_slider("Music"))
+	box.add_child(_volume_slider("Effects"))
 	var help := Label.new()
-	help.text = "%s move   Space jump   Mouse aim\nHold left mouse and draw a spell, click to fire. Defences cast at once\n%s switch wands   %s use   %s dummy fights back" % [_move_keys(), key_name(KEY_Q), key_name(KEY_E), key_name(KEY_T)]
+	help.text = "\n%s  walk    Space  jump\nHold and draw, click to cast\nClick with nothing ready  slap\nRight click  use what you found\n%s  other wand    %s  use\n%s  wake a dummy" % [_move_keys(), key_name(KEY_Q), key_name(KEY_E), key_name(KEY_T)]
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	help.add_theme_constant_override("outline_size", 6)
-	help.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	_pause.add_child(help)
+	help.add_theme_font_size_override("font_size", 20)
+	help.add_theme_color_override("font_color", Color(INK, 0.8))
+	box.add_child(help)
 	_pause.hide()
 
 
@@ -357,10 +260,10 @@ func _volume_slider(bus: String) -> Control:
 	var row := HBoxContainer.new()
 	var label := Label.new()
 	label.text = bus
-	label.custom_minimum_size = Vector2(90, 40)
+	label.custom_minimum_size = Vector2(120, 38)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_constant_override("outline_size", 6)
-	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	label.add_theme_font_size_override("font_size", 20)
+	label.add_theme_color_override("font_color", INK)
 	row.add_child(label)
 	var slider := HSlider.new()
 	slider.max_value = 1.0
@@ -369,88 +272,33 @@ func _volume_slider(bus: String) -> Control:
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.focus_mode = Control.FOCUS_NONE
+	var line := StyleBoxFlat.new()
+	line.bg_color = INK
+	line.content_margin_top = 4
+	slider.add_theme_stylebox_override("slider", line)
+	for part: String in ["grabber_area", "grabber_area_highlight"]:
+		slider.add_theme_stylebox_override(part, StyleBoxEmpty.new())
+	var bead := Image.create(12, 24, false, Image.FORMAT_RGBA8)
+	bead.fill(Color(0.5, 0.12, 0.08))
+	for part: String in ["grabber", "grabber_highlight"]:
+		slider.add_theme_icon_override(part, ImageTexture.create_from_image(bead))
 	slider.value_changed.connect(func(v: float) -> void: game.sounds.set_volume(bus, v))
 	row.add_child(slider)
-	return row
-
-
-func _spell_card(id: String) -> Control:
-	var spell: Dictionary = Spells.DATA[id]
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 14)
-	var icon := ShapeView.new()
-	icon.custom_minimum_size = Vector2(44, 48)
-	icon.width = 2.5
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var pts := PackedVector2Array()
-	for p in Spells.shape_points(id):
-		pts.append(p * 34.0 + Vector2(5, 7))
-	# Keep dark spells readable against the night.
-	icon.show_points(pts, spell.color.lightened(clampf(0.75 - spell.color.get_luminance(), 0.0, 0.5)))
-	row.add_child(icon)
-	var text := Label.new()
-	text.text = spell.name
-	text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	text.add_theme_font_size_override("font_size", 14)
-	text.add_theme_constant_override("outline_size", 5)
-	text.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	text.custom_minimum_size.x = 130
-	row.add_child(text)
-	_cards[id] = row
 	return row
 
 
 func _button(text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(320, 46)
-	b.add_theme_font_size_override("font_size", 20)
+	b.flat = true
+	b.custom_minimum_size.y = 50
+	b.add_theme_font_size_override("font_size", 30)
+	b.add_theme_color_override("font_color", INK)
+	b.add_theme_color_override("font_hover_color", Color(0.65, 0.12, 0.06))
+	b.add_theme_color_override("font_pressed_color", Color(0.65, 0.12, 0.06))
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(action)
 	return b
-
-
-func _centre_box() -> Array:
-	var root := _full(self, ColorRect.new()) as ColorRect
-	root.color = Color(0.03, 0.02, 0.08, 0.6)
-	var centre := _full(root, CenterContainer.new())
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	centre.add_child(box)
-	return [root, box]
-
-
-func _build_online() -> void:
-	var parts := _centre_box()
-	_online = parts[0]
-	_online.mouse_filter = Control.MOUSE_FILTER_STOP
-	var box: VBoxContainer = parts[1]
-	_host_button = _button("Host", host_pressed.emit)
-	box.add_child(_host_button)
-	_arena_button = _button("", arena_pressed.emit)
-	box.add_child(_arena_button)
-	set_arena_name(Game.ARENAS[0].name)
-	_stop_button = _button("Stop waiting", func() -> void:
-		stop_hosting_pressed.emit()
-		game.set_mouse_captured(true))
-	box.add_child(_stop_button)
-	var address := LineEdit.new()
-	address.text = "127.0.0.1"
-	address.placeholder_text = "Friend's IP address"
-	address.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	address.custom_minimum_size.y = 42
-	box.add_child(_button("Join", func() -> void: join_pressed.emit(address.text)))
-	box.add_child(address)
-	box.add_child(_button("Back", func() -> void: game.set_mouse_captured(true)))
-
-	parts = _centre_box()
-	_waiting = parts[0]
-	_waiting_label = Label.new()
-	_waiting_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_waiting_label.add_theme_font_size_override("font_size", 24)
-	parts[1].add_child(_waiting_label)
-	parts[1].add_child(_button("Cancel", leave_pressed.emit))
 
 
 ## The four movement keys as printed on this keyboard (WASD, ZQSD...).

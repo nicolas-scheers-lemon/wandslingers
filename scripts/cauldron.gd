@@ -79,26 +79,7 @@ func _next_rune() -> void:
 	while rune == before:
 		rune = RUNES.pick_random()
 	var color: Color = Spells.DATA[rune].color.lightened(0.15)
-	_draw_glyph(Spells.shape_points(rune), color)
+	_glyph.mesh = Effects.glyph(Spells.shape_points(rune), color, 0.95)
 	liquid.albedo_color = color
 	liquid.emission = color
 	light.light_color = color
-
-
-## A flat ribbon along the shape, readable from the side it faces (+Z).
-func _draw_glyph(points: PackedVector2Array, color: Color) -> void:
-	var mesh := ImmediateMesh.new()
-	var ink := Effects.glow(color)
-	ink.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, ink)
-	for i in range(1, points.size()):
-		var a := Vector3(points[i - 1].x - 0.5, 0.5 - points[i - 1].y, 0) * 0.95
-		var b := Vector3(points[i].x - 0.5, 0.5 - points[i].y, 0) * 0.95
-		var along := (b - a).normalized() * 0.035
-		var side := Vector3(-along.y, along.x, 0)
-		a -= along
-		b += along
-		for corner: Vector3 in [a + side, b + side, b - side, a + side, b - side, a - side]:
-			mesh.surface_add_vertex(corner)
-	mesh.surface_end()
-	_glyph.mesh = mesh

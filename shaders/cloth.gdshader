@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 // Cloth with a zigzag hem and scattered diamonds, drawn from mesh position (no textures).
+#include "burn.gdshaderinc"
+uniform float tatters = 1.0;
 uniform vec4 cloth : source_color;
 uniform vec4 trim : source_color;
 uniform float hem_y;
@@ -15,6 +17,7 @@ uniform float loose_top = 0.31;
 uniform float loose_length = 0.62;
 uniform float wave = 0.0;
 varying vec3 pos;
+varying float above;
 
 void vertex() {
 	pos = VERTEX;
@@ -24,6 +27,7 @@ void vertex() {
 	float ripple = sin(angle * 5.0 + TIME * 11.0) * flap + puff;
 	ripple += sin(TIME * 9.0 + VERTEX.y * 8.0 + VERTEX.x * 3.0) * wave;
 	VERTEX.xz += (sway + normalize(VERTEX.xz + vec2(0.0001)) * ripple) * loose;
+	above = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
 }
 
 void fragment() {
@@ -64,4 +68,13 @@ void fragment() {
 	ALBEDO = mix(cloth.rgb, trim.rgb, pattern);
 	EMISSION = trim.rgb * star * 0.9;
 	ROUGHNESS = 0.95;
+	float over = charred(above, pos);
+	if (over > 0.0) {
+		// In tatters, more so the longer ago it burned
+		if (patches(vec2(around * 34.0, pos.y * 13.0)) > 1.08 - 0.5 * tatters * smoothstep(0.03, 0.7, over)) {
+			discard;
+		}
+		ALBEDO = vec3(0.03, 0.022, 0.026);
+		EMISSION = embers(over, pos, -VERTEX.z, TIME);
+	}
 }

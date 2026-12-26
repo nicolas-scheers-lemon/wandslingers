@@ -243,6 +243,53 @@ def potion(r):
     return reverb(b, 0.35)
 
 
+def gunshot(r):
+    b = silence(1.3)
+    add(b, noise(r, 0.05, 3000, 1800, 0.6, "high", decay=60, attack=0.0005), gain=1.0)
+    add(b, noise(r, 0.5, 1900, 160, 0.7, "low", decay=11, attack=0.001), gain=1.3)
+    add(b, tone(0.3, 210, 45, decay=13, attack=0.001, fm=2, ratio=0.5), gain=1.0)
+    add(b, noise(r, 0.8, 700, 250, 1, decay=5, attack=0.08), 0.12, 0.2)  # the canyon answers
+    return reverb(b, 0.25)
+
+
+def ricochet(r):
+    b = silence(0.8)
+    add(b, noise(r, 0.08, 2200, 700, 1, decay=40), gain=0.8)
+    add(b, tone(0.5, 3100, 900, decay=8, fm=1.4, ratio=1.5), 0.01, 0.35)
+    return reverb(b, 0.25)
+
+
+def boom(r):
+    b = silence(1.8)
+    add(b, tone(1.0, 110, 26, decay=4, attack=0.002, fm=2.5, ratio=0.5))
+    add(b, noise(r, 1.4, 1400, 80, 0.7, "low", decay=3.8, attack=0.002), gain=1.2)
+    rubble(r, b, 26, 1.1, 0.4)
+    return reverb(b, 0.2)
+
+
+def throw(r):
+    b = silence(0.5)
+    add(b, noise(r, 0.4, 500, 1500, 2, decay=8, attack=0.06))
+    return b
+
+
+def slap(r):
+    b = silence(0.6)
+    add(b, noise(r, 0.05, 1700, 1000, 0.7, decay=55, attack=0.0005), gain=1.3)
+    add(b, noise(r, 0.12, 2800, 1500, 0.8, "high", decay=45, attack=0.0005), 0.004, 0.6)
+    add(b, tone(0.12, 260, 120, decay=30, attack=0.001), gain=0.6)
+    return reverb(b, 0.18)
+
+
+def drink(r):
+    b = silence(1.2)
+    for i in range(3):
+        add(b, tone(0.16, 190 + i * 25, 420 + i * 40, decay=12, attack=0.02, fm=0.8, ratio=0.5), i * 0.17, 0.9)
+    for i, f in enumerate((659, 988)):
+        add(b, tone(0.6, f, decay=6, fm=0.6), 0.5 + i * 0.07, 0.3)
+    return reverb(b, 0.2)
+
+
 def coin(r):
     b = silence(0.8)
     for i, f in enumerate((1318, 1976)):
@@ -260,6 +307,22 @@ def portal(r):
 def rubble(r, b, count, span, gain):
     for _ in range(count):
         add(b, noise(r, 0.06, r.uniform(250, 900), decay=45), r.uniform(0, span), r.uniform(0.3, 1) * gain)
+
+
+def leap(r):
+    b = silence(0.8)
+    for at in (0, 0.09):  # a croak, then a spring
+        add(b, tone(0.12, 95, 140, decay=9, attack=0.01, fm=5, ratio=0.5), at, 0.7)
+    add(b, tone(0.4, 180, 720, decay=5, attack=0.01, fm=1.5, ratio=1.5), 0.12, 0.5)
+    add(b, noise(r, 0.4, 300, 1800, 1.5, decay=6, attack=0.05), 0.12, 0.35)
+    return reverb(b, 0.12)
+
+
+def page(r):
+    b = silence(0.45)
+    add(b, noise(r, 0.3, 1500, 4200, 1.2, decay=7, attack=0.08), gain=0.8)
+    add(b, noise(r, 0.12, 2600, 900, 1.5, decay=22), 0.22, 0.7)
+    return b
 
 
 def cast_boulder(r):
@@ -315,11 +378,12 @@ def whirlwind(r):
     return reverb(b, 0.2)
 
 
-def updraft(r):
-    b = silence(1.2)
-    add(b, noise(r, 1.0, 250, 2600, 1.6, decay=2.5, attack=0.2))
-    add(b, tone(0.8, 300, 900, decay=4, attack=0.1), gain=0.25)
-    return reverb(b, 0.2)
+def rune_shield(r):
+    b = silence(1.3)
+    for i, f in enumerate((392, 523, 698, 932)):
+        add(b, tone(0.9, f, decay=4, attack=0.02, fm=1.4, ratio=2.01), i * 0.07, 0.45)
+    add(b, noise(r, 0.6, 500, 2200, 2, decay=5, attack=0.1), gain=0.35)
+    return reverb(b, 0.35)
 
 
 def cast_soul_drain(r):
@@ -538,13 +602,70 @@ def music(_):
     return [reverb(left, 0.3, 0.82, 0, True), reverb(right, 0.3, 0.82, 23, True)]
 
 
+def whistle(seconds, freq):
+    """A lonely human whistle: nearly a sine, sliding up to the note, with vibrato and breath."""
+    out, phase, r = [], 0.0, random.Random(freq)
+    n = int(seconds * SR)
+    for i in range(n):
+        t = i / SR
+        wobble = 1 + 0.007 * min(1.0, t / 0.4) * math.sin(TAU * 5.6 * t)
+        phase += freq * wobble * (1 - 0.05 * math.exp(-t * 28)) / SR
+        env = min(1.0, t / 0.05) * min(1.0, (n - i) / (0.09 * SR))
+        out.append((math.sin(TAU * phase) + 0.05 * r.uniform(-1, 1)) * env)
+    return out
+
+
+def showdown(_):
+    """High Moon: a gallop, a twanging guitar, then a whistle over ghostly voices."""
+    beat = 60 / 108
+    bars = [("A", "C", "E"), ("A", "C", "E"), ("F", "A", "C"), ("G", "B", "D"),
+            ("C", "E", "G"), ("A", "C", "E"), ("E", "G#", "B"), ("A", "C", "E")] * 2
+    # One entry per bar: (beat, length, note)
+    tune = [
+        ((0, 1.5, "A4"), (1.5, 0.5, "C5"), (2, 2, "E5")), ((0, 0.5, "D5"), (0.5, 0.5, "E5"), (1, 0.5, "D5"), (1.5, 0.5, "C5"), (2, 2, "A4")),
+        ((0, 1.5, "F5"), (1.5, 0.5, "E5"), (2, 2, "C5")), ((0, 1, "B4"), (1, 1, "D5"), (2, 2, "G5")),
+        ((0, 3, "E5"), (3, 1, "G5")), ((0, 1.5, "A5"), (1.5, 0.5, "G5"), (2, 2, "E5")),
+        ((0, 1, "D5"), (1, 1, "C5"), (2, 1, "B4"), (3, 1, "G#4")), ((0, 3.5, "A4"),)]
+    r = random.Random(5)
+    total = len(bars) * 4 * beat
+    left, right = silence(total), silence(total)
+
+    def play(sound, at, pan, gain):
+        add(left, sound, at, gain * math.sqrt(1 - pan), True)
+        add(right, sound, at, gain * math.sqrt(pan), True)
+
+    for bar, (a, b, c) in enumerate(bars):
+        at, second = bar * 4 * beat, bar >= 8
+        for k in range(4):  # hooves: dum, da-da
+            play(tone(0.5, hz(a + "2") if k % 2 == 0 else hz(c + "2"), decay=6, fm=1.4, ratio=1, fm_decay=12), at + k * beat, 0.5, 0.42)
+            for off in (0.5, 0.75):
+                play(tone(0.16, hz(a + "3"), decay=22, fm=2, ratio=2), at + (k + off) * beat, 0.35, 0.16)
+                play(noise(r, 0.06, 2600, 1500, 1.5, decay=45), at + (k + off) * beat, 0.65, 0.10)
+            if k % 2:  # strummed chord
+                for i, n in enumerate((a, b, c)):
+                    play(tone(0.5, hz(n + "4"), decay=8, fm=2.2, ratio=1, fm_decay=9), at + k * beat + i * 0.012, 0.7, 0.09)
+        for i, n in enumerate((a, b, c)):  # voices
+            for drift in (0.996, 1.004):
+                play(tone(4 * beat + 0.5, hz(n + "4") * drift, decay=0.25, attack=0.6, fm=0.35, ratio=1, fm_decay=0.1), at, 0.2 + 0.3 * i, 0.07 if second else 0.03)
+        for k, length, n in tune[bar % 8]:
+            if second:
+                play(whistle(length * beat * 0.96, hz(n) * 2), at + k * beat, 0.45, 0.2)
+            else:
+                play(tone(length * beat + 0.9, hz(n) / 2, decay=2.2, fm=3.2, ratio=1, fm_decay=5), at + k * beat, 0.4, 0.36)
+        if bar % 4 == 0:  # the chapel bell
+            play(tone(4.0, 220, decay=1.1, fm=2.2, ratio=2.76, fm_decay=1.5), at, 0.75, 0.2)
+        if bar % 8 == 7:  # a whip crack before the tune comes round
+            play(noise(r, 0.12, 900, 6000, 1.2, decay=30), at + 3 * beat, 0.3, 0.45)
+    return [reverb(left, 0.32, 0.84, 0, True), reverb(right, 0.32, 0.84, 23, True)]
+
+
 SOUNDS = {f.__name__: (f, p) for f, p in (
     (cast_fireball, .7), (hit_fireball, .9), (cast_ice, .55), (hit_ice, .7), (lightning, .9), (shield, .6),
     (heal, .6), (blink, .65), (ready, .45), (critical, .55), (cast_spark, .5), (hit_spark, .55), (fire_ring, .75), (ice_wall, .75),
     (skate, .5), (pickup, .6), (cast_boulder, .7), (hit_boulder, .9), (stone_skin, .7), (quake, .9),
-    (cast_air_slash, .55), (hit_air_slash, .7), (whirlwind, .6), (updraft, .55), (cast_soul_drain, .6),
-    (hit_soul_drain, .65), (cloak, .55), (swap, .6), (coin, .5), (smash, .65), (brew, .55), (potion, .6), (portal, .6), (deflect, .6), (critical_hit, .85), (fizzle, .5), (hurt, .8), (blocked, .55), (round_start, .7),
-    (win, .65), (lose, .65), (draw_loop, .35), (ambience, .5), (music, .6))}
+    (cast_air_slash, .55), (hit_air_slash, .7), (whirlwind, .6), (rune_shield, .55), (leap, .6), (page, .4), (cast_soul_drain, .6),
+    (hit_soul_drain, .65), (cloak, .55), (swap, .6), (coin, .5), (gunshot, .9), (ricochet, .5), (boom, .9), (throw, .45), (drink, .6), (slap, .85), (smash, .65), (brew, .55), (potion, .6), (portal, .6), (deflect, .6), (critical_hit, .85), (fizzle, .5), (hurt, .8), (blocked, .55), (round_start, .7),
+    (win, .65), (lose, .65), (draw_loop, .35), (ambience, .5), (music, .6), (showdown, .6))}
 for n in (1, 2, 3):
     SOUNDS["step%d" % n] = (step, .5)
 

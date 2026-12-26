@@ -82,6 +82,32 @@ static func burst(parent: Node3D, where: Vector3, color: Color, radius: float) -
 	p.create_tween().tween_callback(p.queue_free).set_delay(1.0)
 
 
+## Coins jump out of you, then drop into your purse.
+static func coins(parent: Node3D, where: Vector3, count: int) -> void:
+	var p := CPUParticles3D.new()
+	var coin := CylinderMesh.new()
+	coin.top_radius = 0.09
+	coin.bottom_radius = 0.09
+	coin.height = 0.03
+	coin.radial_segments = 8
+	coin.material = glow(Color(0.75, 0.5, 0.1))
+	p.mesh = coin
+	p.one_shot = true
+	p.explosiveness = 0.85
+	p.amount = clampi(count, 1, 24)
+	p.lifetime = 0.9
+	p.direction = Vector3.UP
+	p.spread = 28.0
+	p.initial_velocity_min = 3.0
+	p.initial_velocity_max = 4.6
+	p.angle_max = 360.0
+	p.gravity = Vector3(0, -9, 0)
+	parent.add_child(p)
+	p.global_position = where
+	p.emitting = true
+	p.create_tween().tween_callback(p.queue_free).set_delay(1.4)
+
+
 ## A ring racing outwards along the ground.
 static func shockwave(parent: Node3D, where: Vector3, color: Color, radius: float) -> void:
 	for i in 3:
@@ -128,3 +154,22 @@ static func bolt(parent: Node3D, from: Vector3, to: Vector3, color: Color) -> vo
 	var tween := node.create_tween()
 	tween.tween_property(material, "albedo_color:a", 0.0, 0.35)
 	tween.tween_callback(node.queue_free)
+
+
+## A flat ribbon along the shape, readable from the side it faces (+Z).
+static func glyph(points: PackedVector2Array, color: Color, size: float) -> ImmediateMesh:
+	var mesh := ImmediateMesh.new()
+	var ink := glow(color)
+	ink.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, ink)
+	for i in range(1, points.size()):
+		var a := Vector3(points[i - 1].x - 0.5, 0.5 - points[i - 1].y, 0) * size
+		var b := Vector3(points[i].x - 0.5, 0.5 - points[i].y, 0) * size
+		var along := (b - a).normalized() * 0.037 * size
+		var side := Vector3(-along.y, along.x, 0)
+		a -= along
+		b += along
+		for corner: Vector3 in [a + side, b + side, b - side, a + side, b - side, a - side]:
+			mesh.surface_add_vertex(corner)
+	mesh.surface_end()
+	return mesh

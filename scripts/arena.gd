@@ -6,6 +6,8 @@ extends Node3D
 
 ## How far from the centre a mage can go.
 var radius := 18.3
+## The music that plays here; see MUSIC in sounds.gd.
+var tune := "music"
 ## The lowest place a mage can stand.
 var floor_y := 0.0
 var spawns: Array[Vector3] = [Vector3(0, 0, 8.5), Vector3(0, 0, -8.5)]
@@ -13,6 +15,12 @@ var spawns: Array[Vector3] = [Vector3(0, 0, 8.5), Vector3(0, 0, -8.5)]
 var stands: Array[Vector3] = [Vector3(-7, 0, 0), Vector3(0, 0, 0), Vector3(7, 0, 0)]
 ## Room for all six wands, for the wand testing mode.
 var test_stands: Array[Vector3] = [Vector3(-7, 0, 0), Vector3(-4.2, 0, 0), Vector3(-1.4, 0, 0), Vector3(1.4, 0, 0), Vector3(4.2, 0, 0), Vector3(7, 0, 0)]
+
+## Where items lie. Each of the first ones also appears at -Z; the prize has a spot of its own, halfway.
+var item_pairs: Array[Vector3] = [Vector3(-9.5, 0, 5.5), Vector3(9.5, 0, 5.5)]
+var finds: Array[String] = []  # items only found here, among the usual ones
+var prize := "moonstone"
+var prize_spot := Vector3(3.5, 0, 0)
 
 var _rng := RandomNumberGenerator.new()
 var _wood := _material(Color(0.42, 0.28, 0.2))
@@ -252,3 +260,72 @@ func _cauldron(root: Node3D, where: Vector3) -> Array:
 	pot.add_child(bubbles)
 	var light := _glow_light(pot, Vector3(0, 1.6, 0), Color(0.35, 1.0, 0.5), 3.0, 9.0)
 	return [liquid, light]
+
+
+## A swirling gate, with a carving on top that says where it goes.
+func _portal(root: Node3D, portal: Dictionary) -> Node3D:
+	var gate := Node3D.new()
+	gate.position = portal.where
+	gate.rotation_degrees.y = portal.turn
+	root.add_child(gate)
+	var middle := Vector3(0, 1.75, -0.35)
+	var disc := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.5, 3.1)
+	disc.mesh = quad
+	disc.position = middle
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var swirl := ShaderMaterial.new()
+	swirl.shader = preload("res://shaders/portal.gdshader")
+	swirl.set_shader_parameter("color", portal.color)
+	disc.material_override = swirl
+	gate.add_child(disc)
+	var rune := _material(portal.color, 2.0)
+	for i in 16:  # an arch of uneven stones
+		var angle := TAU * i / 16.0
+		var where := middle + Vector3(sin(angle) * 1.38, cos(angle) * 1.68, 0.05)
+		_add(gate, BoxMesh.new(), _stone, where, Vector3(0, 0, -rad_to_deg(angle) + _rng.randf_range(-5, 5)), Vector3(0.62, 0.36, 0.42) * _rng.randf_range(0.92, 1.12))
+		if i % 4 == 2:
+			_add(gate, BoxMesh.new(), rune, where + Vector3(0, 0, 0.24), Vector3(0, 0, 45), Vector3(0.14, 0.14, 0.03))
+	_glow_light(gate, Vector3(0, 1.8, 0.9), portal.color, 2.2, 5.5)
+	var emblem := Node3D.new()
+	emblem.position = Vector3(0, 4.1, 0.05)
+	gate.add_child(emblem)
+	_emblem(emblem, portal.to)
+	return gate
+
+
+## A small carving over each portal, so you can tell them apart from across the hall.
+func _emblem(top: Node3D, to: String) -> void:
+	match to:
+		"duel 0":  # a crescent moon
+			_add(top, _blob(), _material(Color(0.85, 0.82, 1.0), 1.6), Vector3.ZERO, Vector3.ZERO, Vector3.ONE * 0.75)
+			_add(top, _blob(), _material(Color(0.12, 0.09, 0.18)), Vector3(0.2, 0.08, 0.2), Vector3.ZERO, Vector3.ONE * 0.66)
+		"duel 1":  # a tree
+			_add(top, _cone(0.07, 0.09, 0.4), _dark_wood, Vector3(0, -0.2, 0))
+			for i in 3:
+				_add(top, _cone(0.0, 0.42 - i * 0.09, 0.4), _material(Color(0.25, 0.75, 0.4), 0.7), Vector3(0, 0.1 + i * 0.22, 0))
+		"duel 2":  # a cactus against the moon
+			_add(top, _cone(0.46, 0.46, 0.04, 18), _material(Color(1.0, 0.7, 0.4), 1.3), Vector3(0, 0.08, -0.1), Vector3(90, 0, 0))
+			var green := _material(Color(0.12, 0.4, 0.22), 0.3)
+			for part: Array in [[Vector3(0, 0.02, 0), 0.075, 0.75], [Vector3(-0.22, 0.12, 0), 0.055, 0.26], [Vector3(0.22, 0.2, 0), 0.055, 0.26]]:
+				_add(top, _cone(part[1], part[1], part[2], 8), green, part[0])
+			_add(top, _cone(0.05, 0.05, 0.24, 8), green, Vector3(-0.12, 0.02, 0), Vector3(0, 0, 90))
+			_add(top, _cone(0.05, 0.05, 0.24, 8), green, Vector3(0.12, 0.1, 0), Vector3(0, 0, 90))
+		"online":  # two mages' hats
+			for side: float in [-1.0, 1.0]:
+				var cloth := _material(Color(0.95, 0.5, 0.15) if side < 0.0 else Color(0.2, 0.7, 0.58), 0.6)
+				_add(top, _cone(0.0, 0.2, 0.62), cloth, Vector3(0.36 * side, 0.08, 0), Vector3(0, 0, -10 * side))
+				_add(top, _cone(0.34, 0.34, 0.05, 12), cloth, Vector3(0.32 * side, -0.22, 0), Vector3(12, 0, -10 * side))
+		"training":  # a target
+			for ring: Array in [[0.42, Color(0.85, 0.8, 0.7)], [0.28, Color(0.7, 0.15, 0.15)], [0.13, Color(0.85, 0.8, 0.7)]]:
+				_add(top, _cone(ring[0], ring[0], 0.06, 16), _material(ring[1], 0.4), Vector3(0, 0, (0.42 - ring[0]) * 0.2), Vector3(90, 0, 0))
+		"home":  # a little house
+			var plaster := _material(Color(0.95, 0.75, 0.5), 0.7)
+			_add(top, BoxMesh.new(), plaster, Vector3(0, -0.14, 0), Vector3.ZERO, Vector3(0.55, 0.42, 0.3))
+			_add(top, _cone(0.0, 0.52, 0.42, 4), _material(Color(0.6, 0.2, 0.15), 0.5), Vector3(0, 0.28, 0), Vector3(0, 45, 0))
+			_add(top, BoxMesh.new(), _dark_wood, Vector3(0, -0.22, 0.15), Vector3.ZERO, Vector3(0.15, 0.26, 0.04))
+		"rematch":  # crossed wands
+			for side: float in [-1.0, 1.0]:
+				_add(top, _cone(0.035, 0.055, 0.95), _wood, Vector3.ZERO, Vector3(0, 0, 45 * side))
+				_add(top, _blob(), _material(Color(1.0, 0.55, 0.2) if side < 0.0 else Color(0.4, 0.8, 1.0), 2.0), Vector3(-0.36 * side, 0.36, 0), Vector3.ZERO, Vector3.ONE * 0.2)
