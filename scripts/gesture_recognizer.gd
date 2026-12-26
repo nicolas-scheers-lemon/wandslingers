@@ -8,8 +8,11 @@ const POINTS := 32
 ## Average point error above which a drawing fizzles. Raise it to be more forgiving.
 const MAX_ERROR := 0.155
 const MIN_LENGTH := 60.0
+## A curly S lies on nearly the same points as a circle. But a circle goes round, and fills at least
+## 0.64 of its box even when drawn badly, while the two bends of an S cancel out: never over 0.45.
+const ROUND := 0.55
 
-static var _templates := {}
+static var _templates := {}  # for each spell, one or more ways to draw it
 
 
 ## Returns {"spell": String, "accuracy": 0..1}. The spell is "" if nothing matched.
@@ -20,11 +23,19 @@ static func recognize(stroke: PackedVector2Array, spells: Array) -> Dictionary:
 		return result
 	if _templates.is_empty():
 		for id: String in Spells.DATA:
-			_templates[id] = _normalize(Spells.shape_points(id))
+			_templates[id] = [_normalize(Spells.shape_points(id))]
+		for way: Array in [[285.0, 285.0, 0.5], [250.0, 210.0, 0.4], [210.0, 250.0, 0.6], [190.0, 190.0, 0.5]]:
+			_templates.soul_drain.append(_normalize(Spells.s_points(way[0], way[1], way[2])))
 	var cloud := _normalize(stroke)
+	var goes_round := _enclosed(cloud) > ROUND
 	var best := ""
 	for id: String in spells:
-		var error := _line_error(stroke) if id == "spark" else _match(cloud, _templates[id])
+		if goes_round and id == "soul_drain" or not goes_round and Spells.is_circle(id):
+			continue
+		var error := _line_error(stroke) if id == "spark" else INF
+		if id != "spark":
+			for way: PackedVector2Array in _templates[id]:
+				error = minf(error, _match(cloud, way))
 		if error < result.error:
 			result.error = error
 			best = id
@@ -52,6 +63,14 @@ static func _line_error(stroke: PackedVector2Array) -> float:
 	for p in stroke:
 		stray = maxf(stray, p.distance_to(Geometry2D.get_closest_point_to_segment(p, from, to)))
 	return stray / span * 0.7
+
+
+## The part of its box that a normalised stroke goes round. Bends the other way count against it.
+static func _enclosed(cloud: PackedVector2Array) -> float:
+	var twice := 0.0
+	for i in cloud.size():
+		twice += cloud[i].cross(cloud[(i + 1) % cloud.size()])
+	return absf(twice) / 2.0
 
 
 static func _normalize(stroke: PackedVector2Array) -> PackedVector2Array:

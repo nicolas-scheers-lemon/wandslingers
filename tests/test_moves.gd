@@ -32,12 +32,25 @@ func _initialize() -> void:
 	_check("which does not reach far", bot.health == 100.0)
 	me.jump_to(Vector3(0, 0, 8))
 	bot.jump_to(Vector3(0, 0, -8))
+	bot.jump_to(Vector3(0, 0, 9.5))
+	bot.health = 100.0
 	await _cast(me, "leap")
-	await create_timer(0.35).timeout
-	var mana := me.mana
-	game.server_cast(1, "leap", Vector3.ZERO, 0.5)
-	_check("no leaping again in mid-air", me.mana >= mana)
-	await create_timer(1.6).timeout
+	for i in 2:
+		await create_timer(0.6).timeout
+		me.loaded = "leap"
+		me.loaded_accuracy = 0.5
+		me.fire_at(Vector3.ZERO)
+	_check("leaping again in mid-air takes you higher (%.1f m)" % me.global_position.y, me.mana < 60.0 and me.global_position.y > 3.6)
+	_check("nothing shakes until you land", bot.health == 100.0)
+	for i in 240:
+		await physics_frame
+		if me.is_on_floor():
+			break
+	await create_timer(0.1).timeout
+	var hard := 100.0 - bot.health
+	_check("three leaps land three times as hard (%.1f, not %.1f)" % [hard, close], absf(hard - close * 3.0) < 2.0)
+	await _leap(Vector3(0, 0, 1.5))
+	_check("and the next one starts afresh (%.1f)" % (100.0 - bot.health), absf(100.0 - bot.health - close) < 1.0)
 
 	# Blink, aimed with the crosshair
 	for goal: Array in [

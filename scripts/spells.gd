@@ -10,7 +10,7 @@ const DATA := {
 		"about": "A quick bolt from your fingertips. It hits for {damage} and needs no wand."},
 	"leap": {"name": "Frog Leap", "slot": "Utility", "mana": 20.0,
 		"lift": 10.0, "damage": 10.0, "splash": 2.5, "color": Color(0.6, 0.95, 0.4),
-		"about": "Spring high into the air. The ground shakes where you land, for up to {damage} damage. You must be standing to leap."},
+		"about": "Spring high into the air. The ground shakes where you land, for up to {damage} damage. Leap again in mid-air to go higher, and each leap adds to the landing."},
 	# Fire wand
 	"fireball": {"name": "Fireball", "slot": "Attack", "mana": 25.0,
 		"damage": 26.0, "speed": 22.0, "splash": 3.0, "color": Color(1.0, 0.42, 0.1),
@@ -131,18 +131,28 @@ static func shape_points(id: String) -> PackedVector2Array:
 		for i in 33:
 			pts.append(Vector2(i / 32.0, 0.5 - 0.3 * sin(TAU * i / 32.0)))
 		return pts
-	if id == "soul_drain":  # an S: over the top to the left, then round the bottom to the right
-		for i in 25:
-			var a := deg_to_rad(lerpf(-30.0, -270.0, i / 24.0))
-			pts.append(Vector2(0.5 + 0.4 * cos(a), 0.25 + 0.25 * sin(a)))
-		for i in range(1, 25):
-			var a := deg_to_rad(lerpf(-90.0, 150.0, i / 24.0))
-			pts.append(Vector2(0.5 + 0.4 * cos(a), 0.75 + 0.25 * sin(a)))
-		return pts
+	if id == "soul_drain":
+		return s_points(240.0, 240.0, 0.5)
 	for i in 49:
 		var a := TAU * i / 48.0
-		if id != "heal":  # every other round shape is a circle
+		if is_circle(id):
 			pts.append(Vector2(0.5 + 0.5 * sin(a), 0.5 - 0.5 * cos(a)))
 		else:
 			pts.append(Vector2(0.5 + 0.5 * sin(a), 0.5 + 0.25 * sin(2.0 * a)))
+	return pts
+
+
+static func is_circle(id: String) -> bool:
+	return id in ["fire_ring", "shield", "stone_skin", "rune_shield", "cloak"]
+
+
+## An S: over the top to the left, then round the bottom to the right. How far each bend curls, in degrees, and where they meet.
+static func s_points(top: float, bottom: float, middle: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 25:
+		var a := deg_to_rad(lerpf(top - 270.0, -270.0, i / 24.0))
+		pts.append(Vector2(0.5 + 0.4 * cos(a), middle * (0.5 + 0.5 * sin(a))))
+	for i in range(1, 25):
+		var a := deg_to_rad(lerpf(-90.0, bottom - 90.0, i / 24.0))
+		pts.append(Vector2(0.5 + 0.4 * cos(a), lerpf(middle, 1.0, 0.5 + 0.5 * sin(a))))
 	return pts

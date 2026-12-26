@@ -15,6 +15,7 @@ var _pause: ColorRect
 var _leave_button: Button
 var _crosshair: ShapeView
 var _stroke_view: ShapeView
+var _lens: ColorRect  # bends the world, but not what is drawn over it
 var _hurt: ColorRect
 var _cards := {}
 var _book: VBoxContainer
@@ -28,6 +29,13 @@ var _letter: Node3D
 func _ready() -> void:
 	_under.layer = -1
 	add_child(_under)
+	var behind := CanvasLayer.new()
+	behind.layer = -2
+	add_child(behind)
+	_lens = _full(behind, ColorRect.new())
+	_lens.material = ShaderMaterial.new()
+	_lens.material.shader = preload("res://shaders/lens.gdshader")
+	RenderingServer.frame_pre_draw.connect(_fit_lens)
 	_build_game_ui()
 	_build_pause()
 	_waiting = _full(_under, ColorRect.new())
@@ -48,6 +56,25 @@ func _process(_delta: float) -> void:
 	# The crosshair glows in the colour of the spell that is ready to fire.
 	_crosshair.modulate = Spells.DATA[me.loaded].color.lightened(0.2) if me.loaded != "" else Color.WHITE
 	_crosshair.scale = Vector2.ONE * (1.7 if me.loaded != "" else 1.0)
+	if me.tome_ready():
+		_crosshair.modulate = Items.DATA.tome.color
+		_crosshair.scale = Vector2.ONE * 2.2
+
+
+## Only your own eyes are behind the lens; books and slates are read flat.
+func _fit_lens() -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var me := game.local_player()
+	_lens.visible = camera != null and me != null and camera == me.camera
+	if _lens.visible:
+		var round_: float = game.sounds.lens()
+		camera.fov = lerpf(70.0, 120.0, round_)
+		(camera.get_parent() as SpringArm3D).spring_length = 3.6 + 0.67 * round_
+		var noise: float = game.sounds.noise()
+		_lens.visible = round_ > 0.0 or noise > 0.0
+		_lens.material.set_shader_parameter("noise", noise)
+		var size := get_viewport().get_visible_rect().size
+		_lens.material.set_shader_parameter("angle", atan(tan(deg_to_rad(camera.fov / 2.0)) * size.length() / size.y) * minf(1.0, round_ / 0.6))
 
 
 ## On the way to a friend there is no mage to listen to the keys.
@@ -94,10 +121,12 @@ func show_waiting() -> void:
 func show_game() -> void:
 	_waiting.hide()
 	_game_ui.show()
-	_leave_button.text = "Stop playing" if game.in_lair else "Go home"
+	_leave_button.text = "Go home" if not game.in_lair or game.visiting() else "Stop playing"
 
 
 func set_paused(paused: bool) -> void:
+	if game.is_node_ready():
+		_leave_button.text = "Go home" if not game.in_lair or game.visiting() else "Stop playing"
 	_pause.visible = paused
 
 
@@ -229,7 +258,7 @@ func _spell_card(id: String) -> Control:
 func _build_pause() -> void:
 	_pause = ColorRect.new()
 	add_child(_pause)
-	_pause.size = Vector2(440, 480)
+	_pause.size = Vector2(440, 580)
 	_pause.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	_pause.material = ShaderMaterial.new()
 	_pause.material.shader = preload("res://shaders/parchment.gdshader")
@@ -240,13 +269,18 @@ func _build_pause() -> void:
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(_button("Carry on", func() -> void: game.set_mouse_captured(true)))
 	_leave_button = _button("", func() -> void:
-		if game.in_lair:
+		if game.visiting() and game.in_lair:
+			game.part()
+		elif game.in_lair:
 			get_tree().quit()
 		else:
 			leave_pressed.emit())
 	box.add_child(_leave_button)
-	box.add_child(_volume_slider("Music"))
-	box.add_child(_volume_slider("Effects"))
+	var sounds: Sounds = game.get_node("Sounds")  # game is not ready yet
+	for bus: String in ["Music", "Effects"]:
+		box.add_child(_slider(bus, sounds.volume(bus), func(v: float) -> void: sounds.set_volume(bus, v)))
+	box.add_child(_slider("Lens", sounds.lens(), sounds.set_lens))
+	box.add_child(_slider("Noise", sounds.noise(), sounds.set_noise))
 	var help := Label.new()
 	help.text = "\n%s  walk    Space  jump\nHold and draw, click to cast\nClick with nothing ready  slap\nRight click  use what you found\n%s  other wand    %s  use\n%s  wake a dummy" % [_move_keys(), key_name(KEY_Q), key_name(KEY_E), key_name(KEY_T)]
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -256,10 +290,10 @@ func _build_pause() -> void:
 	_pause.hide()
 
 
-func _volume_slider(bus: String) -> Control:
+func _slider(text: String, value: float, change: Callable) -> Control:
 	var row := HBoxContainer.new()
 	var label := Label.new()
-	label.text = bus
+	label.text = text
 	label.custom_minimum_size = Vector2(120, 38)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override("font_size", 20)
@@ -268,7 +302,7 @@ func _volume_slider(bus: String) -> Control:
 	var slider := HSlider.new()
 	slider.max_value = 1.0
 	slider.step = 0.05
-	slider.value = game.get_node("Sounds").volume(bus)
+	slider.value = value
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.focus_mode = Control.FOCUS_NONE
@@ -282,7 +316,7 @@ func _volume_slider(bus: String) -> Control:
 	bead.fill(Color(0.5, 0.12, 0.08))
 	for part: String in ["grabber", "grabber_highlight"]:
 		slider.add_theme_icon_override(part, ImageTexture.create_from_image(bead))
-	slider.value_changed.connect(func(v: float) -> void: game.sounds.set_volume(bus, v))
+	slider.value_changed.connect(change)
 	row.add_child(slider)
 	return row
 

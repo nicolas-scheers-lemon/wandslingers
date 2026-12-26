@@ -24,10 +24,11 @@ func _init() -> void:
 	spawns = [Vector3(0, 0, 15), Vector3(0, 0, -15)]
 	# In the saloon, in the middle of the street and up on the office roof.
 	stands = [SALOON + Vector3(0.6, 0, 0), Vector3.ZERO, OFFICE + Vector3.UP * ROOF]
-	item_pairs = [Vector3(1.6, 0, 6.5), Vector3(-4.6, 0, 4.0)]
+	item_pairs = [Vector3(17.5, 0, 12), Vector3(-18, 0, 11)]
 	finds = ["lasso"]
 	prize = "pistol"
-	prize_spot = Vector3(5.6, 0, 0)
+	prize_spot = Vector3(-19.5, 0, 0)  # behind the saloon
+	corners = [Vector3(-8.5, 0, 13.5), Vector3(9, 0, -13), Vector3(9, 0, 13), Vector3(-8.5, 0, -13.5)]
 	test_stands = []
 	for i in 6:
 		test_stands.append(_on_circle(TAU * (i + 0.5) / 6.0, 3.2))

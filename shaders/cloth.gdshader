@@ -6,6 +6,7 @@ uniform float tatters = 1.0;
 uniform vec4 cloth : source_color;
 uniform vec4 trim : source_color;
 uniform float hem_y;
+uniform bool patched = true;
 uniform float band;
 uniform int motif = 0; // see the list in outfits.gd
 // Robe movement: the hem drifts by sway, ripples by flap and spreads by puff.
@@ -65,7 +66,31 @@ void fragment() {
 			pattern = step(d.x * 1.3 + d.y, 0.16);
 		}
 	}
-	ALBEDO = mix(cloth.rgb, trim.rgb, pattern);
+	// Worn thin: faded, blotched and dusty, darker and in shreds towards the hem.
+	vec2 at = vec2(around * 11.0, pos.y * 9.0);
+	float dirt = grime(at + 3.0);
+	if (band > 0.0 && up < min(band, 0.075) * (0.75 * pow(patches(vec2(around * 46.0, 2.0)), 2.0) + 0.5 * smoothstep(0.6, 0.9, patches(vec2(around * 15.0, 9.0))))) {
+		discard;
+	}
+	pattern *= 1.0 - 0.45 * smoothstep(0.5, 0.68, grime(at * 1.4 + 21.0));  // the print has rubbed off
+	vec3 c = mix(cloth.rgb, trim.rgb, pattern);
+	c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))) * vec3(1.1, 0.95, 0.74), 0.28);
+	c *= mix(0.62, 0.94, smoothstep(0.28, 0.66, dirt));
+	c *= 0.84 + 0.32 * patches(vec2(around * 90.0, pos.y * 14.0));  // threads
+	// Patches sewn on, with big stitches.
+	vec2 sheet = vec2(around * 5.0 + 0.35, pos.y * 4.2 + 0.2);
+	float which = speck(floor(sheet) + 4.0);
+	vec2 off = abs(fract(sheet) - 0.5 - 0.12 * (vec2(which, fract(which * 9.0)) - 0.5));
+	float side = max(off.x, off.y);
+	if (patched && which > 0.8 && side < 0.27) {
+		c = mix(trim.rgb, vec3(0.4, 0.31, 0.2), 0.65) * (0.65 + 0.5 * dirt);
+		if (side > 0.215 && fract((off.x + off.y) * 9.0) > 0.45) {
+			c = vec3(0.6, 0.5, 0.34);
+		}
+	}
+	float low = band > 0.0 ? 1.0 - smoothstep(0.0, band * 3.2, up + 0.12 * (dirt - 0.5)) : 0.0;
+	c = mix(c, vec3(0.33, 0.25, 0.16) * (0.4 + 0.7 * dirt), 0.42 * low);
+	ALBEDO = c * vec3(0.92, 0.83, 0.7);
 	EMISSION = trim.rgb * star * 0.9;
 	ROUGHNESS = 0.95;
 	float over = charred(above, pos);

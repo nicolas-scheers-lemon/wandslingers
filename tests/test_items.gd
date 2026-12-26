@@ -18,18 +18,22 @@ func _initialize() -> void:
 		await _start(where)
 		var arena: String = Game.ARENAS[where].name
 		var spots := game.items.spots
-		_check("%s: the same on both sides, %s halfway" % [arena, spots[-1].item],
-			spots.size() == 5 and spots[0].item == spots[1].item and spots[2].item == spots[3].item and spots[0].item != spots[2].item and spots[-1].item == game.arena.prize)
+		var out := []
+		for i in 4:
+			if spots[i].item != "":
+				out.append(i)
+		_check("%s: one pair of twins, %s halfway" % [arena, spots[-1].item],
+			spots.size() == 5 and out.size() == 2 and out[0] / 2 == out[1] / 2 and spots[out[0]].item == spots[out[1]].item and spots[-1].item == game.arena.prize)
 		var fair := true
 		var lengths := []
 		for i in 5:
 			var mine := _walk(game.arena.spawns[0], spots[i].global_position)
 			var theirs := _walk(game.arena.spawns[1], spots[i if i == 4 else i ^ 1].global_position)
 			lengths.append("%.1f/%.1f" % [mine, theirs])
-			fair = fair and mine > 0.0 and absf(mine - theirs) < 0.7 and me._fits(spots[i].global_position)
+			fair = fair and mine > 12.0 and absf(mine - theirs) < maxf(mine, theirs) * 0.05 and me._fits(spots[i].global_position)
 			for stand in game.stands:
 				fair = fair and stand.global_position.distance_to(spots[i].global_position) > 2.0
-		_check("%s: all in reach and fair %s" % [arena, lengths], fair)
+		_check("%s: far off but in reach, and fair %s" % [arena, lengths], fair)
 
 	# High Moon is open now. Pick up the pistol by walking over it.
 	var prize := game.items.spots[-1]
@@ -127,9 +131,17 @@ func _initialize() -> void:
 	bot.set_physics_process(false)
 	game.items.set_physics_process(true)
 	for spot in game.items.spots:
+		spot.hold("", 0)
 		spot.due = 0.0
-	await create_timer(0.3).timeout
-	_check("new items appear", game.items.spots.all(func(s: ItemSpot) -> bool: return s.item != "") and prize.item == "pistol")
+	game.items._pair_due = game.items._now() + 0.5
+	await create_timer(0.2).timeout
+	_check("nothing new right away", game.items.spots.slice(0, 4).all(func(s: ItemSpot) -> bool: return s.item == ""))
+	await create_timer(0.6).timeout
+	_check("then two twins and the pistol", game.items.spots.filter(func(s: ItemSpot) -> bool: return s.item != "").size() == 3 and prize.item == "pistol")
+	var brews := 0
+	for i in 2000:
+		brews += 1 if game.items._pick() == "potion" else 0
+	_check("a brew is a rare find (%.0f in 100)" % (brews / 20.0), brews > 80 and brews < 260)
 	_give("bomb")
 	game._server_new_round()
 	await process_frame

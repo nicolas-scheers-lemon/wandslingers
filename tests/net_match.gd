@@ -1,5 +1,5 @@
 extends SceneTree
-## Plays a whole match between two real processes. Run one with "-- role=host", one with "-- role=join".
+## Two real processes meet in the lair, play a whole match, come home together, part and meet again. Run one with "-- role=host", one with "-- role=join".
 ## Every spell goes through the real path: stroke -> recognition -> request -> server.
 
 var game: Game
@@ -22,18 +22,26 @@ func _play() -> void:
 	var mine_first := "earth" if role == "host" else "shadow"
 	var theirs_first := "shadow" if role == "host" else "earth"
 	game.profile.loadout = [mine_first, ""] as Array[String]
-	game.profile.outfit = Outfits.clean({"hat": "crown" if role == "host" else "pumpkin"})
+	game.profile.outfit = Outfits.clean({"animal": "toad" if role == "host" else "raven", "hat": "crown" if role == "host" else "pumpkin"})
 	if role == "host":
+		Garden.ripe_at[7] = 0  # the guest should find it ripe too
 		game.host()
 	else:
 		game.join("127.0.0.1")
-	if not await _until(func() -> bool: return game.round_active and not game.in_lair, 15.0):
-		return _finish("round never started")
+	var oops := await _meet_at_home()
+	if oops != "":
+		return _finish(oops)
+	oops = await _travel("duel", 0)
+	if oops != "":
+		return _finish(oops)
+	game.profile.coins = 0  # whatever fell out of that pot
 	var me := game.local_player()
 	var enemy := game.opponent_of(me.peer_id)
 	# Each side brought one wand; both machines should know about both.
 	if enemy.model.worn.hat != ("pumpkin" if role == "host" else "crown") or me.model.worn.hat != game.profile.outfit.hat:
 		return _finish("wrong hats: %s and %s" % [me.model.worn, enemy.model.worn])
+	if me.model.animal != ("toad" if role == "host" else "raven") or enemy.model.animal != ("raven" if role == "host" else "toad"):
+		return _finish("wrong animals: %s and %s" % [me.model.animal, enemy.model.animal])
 	if me.slots != [mine_first, ""] or enemy.slots != [theirs_first, ""]:
 		return _finish("wrong wands: %s and %s" % [me.slots, enemy.slots])
 	if role == "join":
@@ -50,8 +58,34 @@ func _play() -> void:
 		if not await _until(func() -> bool: return me.item == "moonstone", 2.0):
 			return _finish("could not pick up the moonstone")
 		me.use_item(Vector3(-15, 0, 3))
-		if not await _until(func() -> bool: return me.item == "" and game.items.spots[-1].item == "", 2.0):
+		if not await _until(func() -> bool: return me.item != "moonstone", 2.0):
 			return _finish("the moonstone was not used up")
+		# The host puts a tome there next, then boots. Read the one, hop with the other.
+		if not await _until(func() -> bool: return me.item == "tome", 4.0):
+			return _finish("could not pick up the tome")
+		await create_timer(0.5).timeout  # items need a moment between uses
+		me.use_item(Vector3.ZERO)
+		if not await _until(func() -> bool: return me.tome_open, 2.0):
+			return _finish("the tome stayed shut")
+		for i in ItemRules.PAGES:
+			_draw(me, me.tome_rune)
+			if not await _until(func() -> bool: return me.tome_read == i + 1, 2.0):
+				return _finish("page %d did not turn" % (i + 1))
+		await create_timer(0.3).timeout
+		me.use_item(Vector3(24, 0, 0))  # far from every wand, or it would drag the host in
+		if not await _until(func() -> bool: return me.item == "", 2.0):
+			return _finish("the tome was not used up")
+		if not await _until(func() -> bool: return me.item == "boots", 4.0):
+			return _finish("could not pick up the boots")
+		me.jump()
+		await create_timer(0.3).timeout
+		me.jump()
+		if not await _until(func() -> bool: return me.item_left == 3, 2.0) or me.velocity.y < 5.0:
+			return _finish("the boots did not hop")
+		for i in 5:  # quicker than the host can answer: three are left, so three it is
+			me.jump()
+		if me._hops_asked != 3 or not await _until(func() -> bool: return me.item == "", 2.0):
+			return _finish("the boots did not wear out")
 		await create_timer(0.5).timeout
 		_draw(me, "shield")  # no click: defences go off when drawn
 		if not await _until(func() -> bool: return me.shield > 0.0, 2.0):
@@ -64,10 +98,11 @@ func _play() -> void:
 		if not await _until(func() -> bool: return enemy.health < 100.0, 3.0):
 			return _finish("my ice shard did no damage")
 	else:
+		_lay_out(["tome", "boots"], enemy)
 		await create_timer(1.5).timeout  # let the client check the wands we brought
 		if not await _grab(me, "fire"):
 			return _finish("could not pick up the fire wand")
-		if not await _until(func() -> bool: return me.health < 100.0 and me.slow_time > 0.0, 12.0):
+		if not await _until(func() -> bool: return me.health < 100.0 and me.slow_time > 0.0, 25.0):
 			return _finish("client's ice never hurt and slowed me")
 		await create_timer(1.0).timeout  # let the client see the damage first
 		_draw(me, "heal")
@@ -81,7 +116,7 @@ func _play() -> void:
 		me.mana = 100.0
 		game.server_cast(1, "air_slash", enemy.chest_position(), 0.5)
 		if not await _until(func() -> bool: return enemy.global_position.distance_to(spot) > 1.5, 3.0):
-			return _finish("air slash did not move the client")
+			return _finish("air slash did not move the client (from %s, me %s, now %s, mana %.0f, shield %.0f, item %s)" % [spot, me.global_position, enemy.global_position, me.mana, enemy.shield, enemy.item])
 		await create_timer(1.5).timeout
 		var mine := me.global_position
 		me.wand = "shadow"
@@ -128,29 +163,128 @@ func _play() -> void:
 		return _finish("rematch did not start (active %s, scores %s, players %d)" % [game.round_active, game.scores, game.players.size()])
 	if role == "join":
 		await create_timer(1.0).timeout  # give the host time to observe the new round
-		game.leave("")
-	elif not await _until(func() -> bool: return game.in_lair, 10.0):
-		return _finish("host did not notice the client leaving")
-	# Meet again, and this time the host walks out.
-	if role == "host":
-		game.choose_arena(1)  # the guest should follow into this arena
-		game.host()
-	else:
-		await create_timer(1.0).timeout
+		game.leave()
+	if not await _until(func() -> bool: return game.in_lair, 10.0):
+		return _finish("going home did not take us both")
+	await create_timer(0.8).timeout
+	if not game.together() or _friend() == null or game.players.size() != 5:
+		return _finish("not together at home any more")
+	oops = await _travel("training", 1)
+	if oops != "":
+		return _finish(oops)
+	if game.players.size() != 3 or not game.training or not game.players[Game.BOT_ID].is_bot:
+		return _finish("no dummy to practise on together")
+	await create_timer(0.5).timeout
+	# The guest walks out in the middle, comes back, and then the host puts out the fire.
+	if role == "join":
+		game.part()
+		if game.together() or not game.in_lair or game.local_player().peer_id != 1 or game.players.size() != 4:
+			return _finish("parting did not take me to my own lair")
+		await create_timer(1.5).timeout
 		game.join("127.0.0.1")
-	if not await _until(func() -> bool: return game.round_active and not game.in_lair, 10.0):
-		return _finish("second match did not start")
-	if game._arena_shown != 1 or absf(absf(game.local_player().global_position.z) - 15.0) > 0.5:
-		return _finish("not in the host's arena")
+	elif not await _until(func() -> bool: return game.in_lair and not game.together() and game.is_hosting() and game.players.size() == 4, 10.0):
+		return _finish("host did not notice the guest leaving")
+	else:
+		game.practice(2)  # passing the time; the guest's return ends it
+	if not await _until(func() -> bool: return game.together() and game.in_lair and _friend() != null, 10.0):
+		return _finish("could not meet again")
+	await create_timer(1.0).timeout
 	if role == "host":
-		await create_timer(1.0).timeout
-		game.leave("")
-	elif not await _until(func() -> bool: return game.in_lair, 10.0):
-		return _finish("client did not notice the host leaving")
-	elif game._arena_shown != Game.LAIR or game.local_player() == null:
-		return _finish("client did not get home")
+		game.stop_hosting()
+	if not await _until(func() -> bool: return not game.together() and game.in_lair and game.players.size() == 4 and game.local_player() != null, 10.0):
+		return _finish("putting out the fire did not part us")
 	await create_timer(1.0).timeout
 	_finish("")
+
+
+func _friend() -> Player:
+	for p: Player in game.players.values():
+		if not p.is_local and not p.is_bot:
+			return p
+	return null
+
+
+## Both in the host's lair: seeing each other move, change clothes and wands, and slap.
+func _meet_at_home() -> String:
+	if not await _until(func() -> bool: return game.together() and game.in_lair and _friend() != null, 15.0):
+		return "never met in the lair"
+	await create_timer(0.5).timeout
+	var me := game.local_player()
+	var friend := _friend()
+	if game.players.size() != 5 or (role == "join") != game.visiting():
+		return "wrong company: %s" % [game.players.keys()]
+	me.jump_to(Vector3(3, 0, 3) if role == "host" else Vector3(3, 0, 1.6))
+	me.rotation.y = 0.0 if role == "host" else PI
+	var there := Vector3(3, 0, 1.6) if role == "host" else Vector3(3, 0, 3)
+	if not await _until(func() -> bool: return friend.global_position.distance_to(there) < 0.4, 3.0):
+		return "do not see my friend move (%s)" % friend.global_position
+	# New clothes and an empty rack
+	game.profile.outfit = Outfits.clean({"animal": "toad" if role == "host" else "raven", "hat": "crown" if role == "host" else "pumpkin", "cape": Outfits.of_kind("cape")[0]})
+	game.keeper._dress(me)
+	if not await _until(func() -> bool: return friend.model.worn.cape == Outfits.of_kind("cape")[0], 3.0):
+		return "do not see my friend's new cape"
+	await create_timer(0.5).timeout
+	if role == "join":
+		me.slap()
+		if not await _until(func() -> bool: return friend.health < 100.0, 2.0):
+			return "my slap did not land"
+	elif not await _until(func() -> bool: return me.health < 100.0, 4.0):
+		return "was not slapped"
+	await create_timer(1.0).timeout
+	# Pots and dummies are shared
+	if role == "join":
+		var pots := get_nodes_in_group("pots").size()
+		me.jump_to(Vector3(8.6, 0, 6.4))
+		me.rotation.y = PI
+		await create_timer(0.4).timeout
+		me.slap()
+		if not await _until(func() -> bool: return get_nodes_in_group("pots").size() < pots, 2.0):
+			return "my slap broke no pot"
+		game.ask_garden("pull", 0)
+	# The guest pulled up the mandrake: it runs for both of us, along the same way
+	if not await _until(func() -> bool: return game.keeper.garden._run >= 0.0, 4.0):
+		return "no mandrake on the run"
+	await create_timer(0.5).timeout
+	if game.keeper.garden.grown(7) < 1.0 or game.keeper.garden.grown(5) >= 1.0:
+		return "the garden is not the same: %s" % [Garden.ripe_at]
+	if role == "host":
+		game.ask_garden("pick", 3)
+	if not await _until(func() -> bool: return game.keeper.garden.grown(3) < 1.0, 2.0):
+		return "did not see the plant picked"
+	return ""
+
+
+## One of us alone in a portal goes nowhere; both together do.
+func _travel(to: String, arena: int) -> String:
+	var where := Vector3.ZERO
+	for portal in Lair.PORTALS:
+		if portal.to == to:
+			where = portal.where
+	var step := Vector3(0, 0, 3) if where.y > -1.0 else Vector3(0, 0, -3)
+	game.local_player().jump_to(where + step)
+	await create_timer(0.6).timeout
+	if role == "join":
+		await create_timer(1.5).timeout
+		if not game.in_lair or not to in game.keeper.waiting.values():
+			return "the host's portal did not wait for me (%s)" % game.keeper.waiting
+	game.local_player().jump_to(where)
+	if role == "host":
+		await create_timer(0.7).timeout
+		if not game.in_lair:
+			return "left without my friend"
+	if not await _until(func() -> bool: return game.round_active and not game.in_lair, 10.0):
+		return "the portal %s did not take us (%s)" % [to, game.keeper.waiting]
+	if game._arena_shown != arena or not game.together():
+		return "not together in arena %d" % arena
+	return ""
+
+
+## Puts these where the moonstone was, each once the one before is used.
+func _lay_out(items: Array, enemy: Player) -> void:
+	for item: String in items:
+		if not await _until(func() -> bool: return not is_instance_valid(enemy) or game.items.spots.is_empty() or (game.items.spots[-1].item == "" and enemy.item == ""), 15.0) or not is_instance_valid(enemy) or game.items.spots.is_empty():
+			return
+		game.items._put_out.rpc(game.items.spots.size() - 1, item, Items.uses(item))
 
 
 ## Goes to the stand with this wand and takes it the way a player would.

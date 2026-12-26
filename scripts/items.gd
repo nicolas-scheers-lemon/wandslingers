@@ -1,15 +1,20 @@
 class_name Items
 ## Things you find lying around in a duel. You carry one, in your free hand, and use it with the right
-## mouse button. The first three turn up everywhere; the rest belong to one arena (see "finds" and
+## mouse button; boots go on your feet instead. The first five turn up everywhere; the rest belong to one arena (see "finds" and
 ## "prize" in the arena scripts). What they do is in item_rules.gd.
 
-const EVERYWHERE: Array[String] = ["potion", "moonwater", "bomb"]
+const EVERYWHERE: Array[String] = ["potion", "moonwater", "bomb", "boots", "tome"]
+## How often one turns up compared with the others; 1 if not listed.
+const CHANCE := {"potion": 0.25, "moonwater": 0.75, "boots": 0.8, "tome": 0.35}
 
 ## "uses" is how often you can use it, "every" the seconds in between.
 const DATA := {
 	"potion": {"name": "Healing brew", "amount": 30.0, "color": Color(1.0, 0.25, 0.3)},
 	"moonwater": {"name": "Moon water", "color": Color(0.35, 0.65, 1.0)},
 	"bomb": {"name": "Skull bomb", "shot": "bomb", "color": Color(1.0, 0.55, 0.15)},
+	"boots": {"name": "Rune boots", "uses": 4, "jump": 8.0, "color": Color(0.3, 1.0, 0.75)},
+	# Draw every rune in it right and it opens a black hole, which drags everyone but you in and then bursts.
+	"tome": {"name": "Tome of the void", "damage": 70.0, "splash": 5.5, "reach": 11.0, "pulls": 2.2, "every": 0.25, "color": Color(0.7, 0.35, 1.0)},
 	# High Moon
 	"pistol": {"name": "Hex pistol", "shot": "bullet", "uses": 6, "every": 0.35, "color": Color(0.75, 0.4, 1.0)},
 	"lasso": {"name": "Lasso", "shot": "lasso", "color": Color(1.0, 0.8, 0.4)},
@@ -66,6 +71,31 @@ static func build(parent: Node3D, item: String, left := 6) -> void:
 				for side: float in [-1.0, 1.0]:
 					_put(parent, _ball(0.036), bone, Vector3(side * 0.055, 0.08, back * 0.128))
 				_put(parent, BoxMesh.new(), bone, Vector3(0, -0.01, back * 0.135), Vector3.ZERO, Vector3(0.11, 0.03, 0.02))
+		"boots":  # a pair, with a rune on them for each jump that is left
+			var hide := _matte(Color(0.36, 0.22, 0.14))
+			for side: float in [-1.0, 1.0]:
+				_put(parent, _tube(0.075, 0.065, 0.2), hide, Vector3(side * 0.1, 0.08, 0.03))
+				_put(parent, _ball(0.085), hide, Vector3(side * 0.1, -0.03, -0.03), Vector3.ZERO, Vector3(0.9, 0.7, 1.5))
+				_put(parent, _tube(0.088, 0.088, 0.035), glow, Vector3(side * 0.1, 0.17, 0.03))
+				boot_runes(parent, left, Vector3(side * 0.1, 0.05, 0.03), 0.075, side)
+		"tome":  # shut, or lying open when nothing is left to unlock (see MageModel.open_tome)
+			var skin := _matte(Color(0.2, 0.08, 0.26))
+			var paper := _matte(Color(0.85, 0.75, 0.55))
+			var brass := _matte(Color(0.8, 0.58, 0.25))
+			if left > 0:
+				_put(parent, BoxMesh.new(), skin, Vector3(0, 0.08, 0), Vector3.ZERO, Vector3(0.26, 0.34, 0.11))
+				_put(parent, BoxMesh.new(), paper, Vector3(0.012, 0.08, 0), Vector3.ZERO, Vector3(0.26, 0.31, 0.075))
+				for face: float in [-1.0, 1.0]:
+					_put(parent, _ball(0.05), glow, Vector3(0, 0.08, face * 0.055), Vector3.ZERO, Vector3(1, 1.5, 0.5))
+					for corner: Vector2 in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1)]:
+						_put(parent, BoxMesh.new(), brass, Vector3(corner.x * 0.11, 0.08 + corner.y * 0.15, face * 0.05), Vector3.ZERO, Vector3(0.05, 0.05, 0.025))
+				_put(parent, BoxMesh.new(), brass, Vector3(0.135, 0.08, 0), Vector3.ZERO, Vector3(0.02, 0.06, 0.13))
+			else:
+				for side: float in [-1.0, 1.0]:
+					_put(parent, BoxMesh.new(), skin, Vector3(side * 0.14, 0.04, 0), Vector3(0, 0, side * 14), Vector3(0.28, 0.025, 0.36))
+					_put(parent, BoxMesh.new(), paper, Vector3(side * 0.13, 0.065, 0), Vector3(0, 0, side * 14), Vector3(0.25, 0.04, 0.33))
+					for line in 4:
+						_put(parent, BoxMesh.new(), glow, Vector3(side * 0.13, 0.09, (line - 1.5) * 0.07), Vector3(0, 0, side * 14), Vector3(0.17, 0.008, 0.018))
 		"pistol":  # far too big, with a drum whose rounds go dark as you spend them
 			var steel := _matte(Color(0.3, 0.28, 0.36))
 			var brass := _matte(Color(0.75, 0.52, 0.2))
@@ -99,6 +129,13 @@ static func build(parent: Node3D, item: String, left := 6) -> void:
 			_put(parent, _ball(0.15), glow, Vector3(0, 0.05, 0), Vector3(0, 0, 20), Vector3(1, 0.85, 0.95))
 			for spot: Vector3 in [Vector3(0.08, 0.12, 0.1), Vector3(-0.1, 0.05, 0.1), Vector3(0.1, 0.02, -0.1), Vector3(-0.06, 0.13, -0.09), Vector3(0.0, -0.03, 0.13)]:
 				_put(parent, _ball(0.036), _matte(Color(0.45, 0.5, 0.62)), spot)
+
+
+## Three studs up the outside of a boot; they go dark one by one.
+static func boot_runes(parent: Node3D, left: int, where: Vector3, out: float, side: float) -> void:
+	for i in DATA.boots.uses:
+		var ink := Effects.glow(DATA.boots.color) if i < left else _matte(Color(0.06, 0.07, 0.08))
+		_put(parent, BoxMesh.new(), ink, where + Vector3(side * out, (i - (DATA.boots.uses - 1) / 2.0) * out * 0.65, 0), Vector3(45, 0, 0), Vector3.ONE * out * 0.36)
 
 
 static func _matte(color: Color) -> StandardMaterial3D:

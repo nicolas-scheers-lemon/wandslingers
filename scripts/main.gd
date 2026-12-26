@@ -3,6 +3,7 @@ extends Node3D
 ## Connection, rounds and rules. You start in the lair (see enter_lair). The host is the server: it decides mana, hits and score.
 
 const BOT_ID := 2
+const MOST_MAGES := 4
 const WINS_NEEDED := 3
 const MANA_REGEN := 12.0
 const CAST_COOLDOWN := 0.3
@@ -33,12 +34,18 @@ var round_active := false
 var match_over := false
 
 var stands: Array[WandStand] = []
-var arena_choice := 0  # for online duels; the host's choice counts
+var arena_choice := 0  # where the duel portal leads; the same for everyone in the lair
 var in_lair := false
+## While friends are over: peer id -> their "outfit", "loadout" and "look", the host first. Empty when you are alone.
+var company := {}
+var addresses := PackedStringArray()  # your own, for a friend to write down
 var training := false  # all six wands on stands, dummies, and nobody dies
 var profile := Profile.new()
 
 var _arena_shown := LAIR
+var _settled := {}  # guests who have built the same place
+var _at_door: Array[int] = []  # server only: friends who came during a duel, waiting till you are home
+var _stepped_in := {}  # server only: who stands in which portal
 var _loadouts := {}  # server only: peer id -> the wands they brought
 var _nav_ready := -1  # arena the bot's walking map was made for
 
@@ -71,15 +78,23 @@ func _ready() -> void:
 	hud.leave_pressed.connect(leave.bind(""))
 	multiplayer.connected_to_server.connect(func() -> void: _arrive.rpc_id(1, profile.loadout, profile.outfit))
 	# Deferred: replacing the connection while the engine is still handling its signal crashes it.
-	multiplayer.peer_disconnected.connect(func(_id: int) -> void: leave("Your opponent left."), CONNECT_DEFERRED)
-	multiplayer.connection_failed.connect(func() -> void: leave("Could not connect."), CONNECT_DEFERRED)
-	multiplayer.server_disconnected.connect(func() -> void: leave("The host left."), CONNECT_DEFERRED)
+	multiplayer.peer_disconnected.connect(_guest_gone, CONNECT_DEFERRED)
+	# A friend is only let in once you are home. Until then they hear nothing, so a duel cannot confuse them.
+	var api := multiplayer as SceneMultiplayer
+	api.auth_callback = func(_id: int, _data: PackedByteArray) -> void: pass
+	api.auth_timeout = 0.0
+	api.peer_authenticating.connect(_knock)
+	api.peer_authentication_failed.connect(_gave_up, CONNECT_DEFERRED)
+	multiplayer.connection_failed.connect(func() -> void: part("Could not connect."), CONNECT_DEFERRED)
+	multiplayer.server_disconnected.connect(func() -> void: part("Your friend is gone."), CONNECT_DEFERRED)
 	enter_lair()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--arena="):
 			choose_arena(clampi(int(arg.trim_prefix("--arena=")), 0, LAIR - 1))
 		elif arg == "--test-wands":
 			test_wands()
+		elif arg.begins_with("--try-items="):
+			try_items(arg.trim_prefix("--try-items=").split(","))
 		elif arg == "--host":
 			host()
 		elif arg == "--practice":
@@ -106,7 +121,7 @@ func set_mouse_captured(captured: bool) -> void:
 
 # --- The lair ---
 
-## Home: where the game starts and where every duel ends. You are alone here, with the dummies.
+## Home: where the game starts and where every duel ends. A friend who is over comes along.
 func enter_lair(message := "") -> void:
 	_session += 1
 	_clear_world()
@@ -126,9 +141,10 @@ func enter_lair(message := "") -> void:
 	for i in stands.size():
 		stands[i].hold(wands[i])
 	_make_nav()
-	_add_mage(1, true, false, 0, profile.outfit)
-	players[1].reset_to(arena.spawns[0], 0.0)
-	players[1].equip(profile.loadout)
+	var ids: Array = company.keys() if together() else [1]
+	for i in ids.size():
+		_add_mage(ids[i], ids[i] == multiplayer.get_unique_id(), false, _look(ids[i]), company[ids[i]].outfit if together() else profile.outfit)
+		_place_at_home(ids[i], arena.spawns[0] + Vector3(1.3 * ((i + 1) / 2) * (1 if i % 2 else -1), 0, 0), 0.0)
 	var posts: Array[Vector3] = (arena as Lair).dummies
 	for i in posts.size():
 		_add_mage(BOT_ID + i, false, true, 2)
@@ -137,22 +153,23 @@ func enter_lair(message := "") -> void:
 	set_mouse_captured(true)
 	keeper.open()
 	hud.show_letter(message)
+	for id in _at_door:
+		(multiplayer as SceneMultiplayer).complete_auth(id)
+	_at_door.clear()
 
 
-## What each portal does; see PORTALS in lair.gd.
+func _place_at_home(id: int, where: Vector3, yaw: float) -> void:
+	players[id].reset_to(where, yaw)
+	players[id].equip(company[id].loadout if together() else profile.loadout)
+
+
+## What each portal does when you are alone; see PORTALS in lair.gd.
 func enter_portal(to: String) -> void:
 	sounds.play("portal", -5.0)
-	if to == "online":
-		if keeper.slate.address == "" or is_hosting():
-			keeper.slate.open()
-		else:
-			join(keeper.slate.address)
-		return
-	stop_hosting()
 	if to == "training":
 		test_wands()
 	else:
-		practice(int(to.trim_prefix("duel ")))
+		practice()
 
 
 func _add_mage(id: int, local: bool, bot: bool, look: int, outfit := {}) -> void:
@@ -160,6 +177,11 @@ func _add_mage(id: int, local: bool, bot: bool, look: int, outfit := {}) -> void
 	mage.setup(self, id, local, bot, look, outfit)
 	players[id] = mage
 	$Players.add_child(mage)
+
+
+## Everyone who came to duel, so not the dummies you practise on.
+func _fighters() -> Array:
+	return players.values().filter(func(p: Player) -> bool: return not (training and p.is_bot))
 
 
 func _make_dummy(mage: Player, post: Vector3) -> void:
@@ -178,22 +200,44 @@ func is_hosting() -> bool:
 ## Opens the door for a friend. You stay in the lair until they arrive.
 func host() -> void:
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(port, 1) != OK:
+	if peer.create_server(port, MOST_MAGES - 1) != OK:
 		hud.show_letter("Another game on this computer is already waiting.")
 		return
 	multiplayer.multiplayer_peer = peer
-	var addresses := PackedStringArray()
+	addresses.clear()
 	for a in IP.get_local_addresses():
 		if a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."):
 			addresses.append(a)
-	keeper.slate.mine = addresses
 	set_mouse_captured(true)
 
 
+## Putting out the fire also sends your guests home.
 func stop_hosting() -> void:
 	if is_hosting():
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+		_at_door.clear()
+		for id: int in company.keys():
+			if id != 1:
+				_goodbye(id)
+
+
+## Somebody is over, or you are at theirs.
+func together() -> bool:
+	return company.size() > 1
+
+
+func visiting() -> bool:
+	return together() and not multiplayer.is_server()
+
+
+## Who to send movement and health to: not to friends whose lair is still being built.
+func listeners() -> Array:
+	var out := []
+	for id: int in company:
+		if id != multiplayer.get_unique_id() and (id == 1 or _settled.has(id)):
+			out.append(id)
+	return out
 
 
 func join(address: String) -> void:
@@ -212,25 +256,213 @@ func join(address: String) -> void:
 	hud.show_waiting()
 
 
-## The guest says which wands and clothes they brought; then the duel can start.
+## Both ends have to open the door. The host waits while a duel with friends is going on.
+func _knock(id: int) -> void:
+	if multiplayer.is_server() and together() and not in_lair:
+		_at_door.append(id)
+		hud.show_letter("Another friend waits at your door.")
+	else:
+		(multiplayer as SceneMultiplayer).complete_auth(id)
+
+
+func _gave_up(id: int) -> void:
+	_at_door.erase(id)
+	if id == 1:  # the host left before opening the door
+		part("Your friend is gone.")
+
+
+## The guest says which wands and clothes they brought, and appears on the altar in your lair.
 @rpc("any_peer", "call_remote", "reliable")
 func _arrive(wands: Array, outfit: Dictionary) -> void:
-	if is_hosting() and in_lair:
-		_loadouts = {1: profile.loadout.duplicate(), multiplayer.get_remote_sender_id(): Profile.clean_loadout(wands)}
-		var guest := multiplayer.get_remote_sender_id()
-		_start_match.rpc([1, guest], false, arena_choice, false, {1: profile.outfit, guest: Outfits.clean(outfit)})
-		_server_new_round()
+	var guest := multiplayer.get_remote_sender_id()
+	if not is_hosting() or company.has(guest):
+		return
+	_stepped_in.clear()
+	if not together():
+		company = {1: {"outfit": profile.outfit.duplicate(), "loadout": profile.loadout.duplicate(), "look": 0}}
+	var worn := company.values().map(func(who: Dictionary) -> int: return who.look)
+	var look: int = MageModel.PLAYER_LOOKS.filter(func(l: int) -> bool: return not l in worn)[0]
+	var who := {"outfit": Outfits.clean(outfit), "loadout": Profile.clean_loadout(wands), "look": look}
+	company[guest] = who
+	if in_lair:
+		_add_mage(guest, false, false, look, who.outfit)
+	else:
+		enter_lair()  # you were passing the time with the bot
+	_greet(guest)
+	for id: int in company:
+		if id == guest:
+			_welcome.rpc_id(id, company, _settled, arena_choice, keeper.garden.state())
+		elif id != 1:
+			_joined.rpc_id(id, guest, who)
+	keeper.start_over()
+	hud.show_letter("A friend is here!")
+
+
+@rpc("authority", "call_remote", "reliable")
+func _welcome(everyone: Dictionary, settled: Dictionary, world: int, garden: Dictionary) -> void:
+	Garden.adopt(garden)
+	arena_choice = world
+	company = everyone
+	_settled = settled
+	enter_lair()
+	_greet(multiplayer.get_unique_id())
+	_settled_in.rpc_id(1)
+
+
+## Another guest arrives while you are visiting.
+@rpc("authority", "call_remote", "reliable")
+func _joined(guest: int, who: Dictionary) -> void:
+	if not together() or not in_lair:
+		return
+	company[guest] = who
+	_add_mage(guest, false, false, who.look, who.outfit)
+	_greet(guest)
+	keeper.start_over()
+	hud.show_letter("A friend is here!")
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _settled_in() -> void:
+	var guest := multiplayer.get_remote_sender_id()
+	if not multiplayer.is_server() or not company.has(guest):
+		return
+	_settled[guest] = true
+	# Through the host, as two guests who arrive together may not know of each other yet.
+	for id: int in company:
+		if id != 1 and id != guest:
+			_has_settled.rpc_id(id, guest)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _has_settled(guest: int) -> void:
+	_settled[guest] = true
+
+
+## Which of the colours in mage_model.gd a mage wears.
+func _look(id: int) -> int:
+	return company[id].look if company.has(id) else 0
+
+
+func _greet(guest: int) -> void:
+	_place_at_home(guest, Lair.DOORSTEP, -PI * 0.35)  # with room for the camera behind them
+	Effects.burst(effects, Lair.DOORSTEP + Vector3.UP, Lair.ALTAR_COLOR, 1.6)
+	Effects.shockwave(effects, Lair.DOORSTEP, Lair.ALTAR_COLOR, 2.4)
+	sounds.play_at("portal", Lair.DOORSTEP + Vector3.UP)
+
+
+## A friend's connection is gone. Your fire keeps burning, so they can come back.
+func _guest_gone(id: int) -> void:
+	if id != 1 and company.has(id) and is_hosting():  # 1 is the host; a guest hears about that separately
+		_goodbye.rpc(id)
+
+
+## The others stay together, also in the middle of a duel.
+@rpc("authority", "call_local", "reliable")
+func _goodbye(id: int) -> void:
+	company.erase(id)
+	_settled.erase(id)
+	_stepped_in.clear()
+	scores.erase(id)
+	keeper.start_over()
+	var guest: Player = players.get(id)
+	if guest:
+		players.erase(id)
+		guest.name = "leaving"
+		guest.queue_free()
+	if company.size() > 1:
+		hud.show_letter("A friend went home.")
+		if multiplayer.is_server() and round_active and not training:
+			_check_round()
+		return
+	company = {}
+	if in_lair:
+		hud.show_letter("Your friend went home.")
+	else:
+		enter_lair("Your friend went home.")
+
+
+## Call when you change wands or clothes at home, so your friend sees it too.
+func tell_friend(outfit: Dictionary) -> void:
+	var me := local_player()
+	if together() and me:
+		company[me.peer_id] = {"outfit": outfit, "loadout": profile.loadout.duplicate(), "look": _look(me.peer_id)}
+		_friend_changed.rpc(me.slots, me.slot, outfit, profile.loadout)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _friend_changed(slots: Array, slot: int, outfit: Dictionary, loadout: Array) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	var p: Player = players.get(id)
+	if p == null or not company.has(id):
+		return
+	var dressed := Outfits.clean(outfit)
+	company[id] = {"outfit": dressed, "loadout": Profile.clean_loadout(loadout), "look": _look(id)}
+	if in_lair:
+		p.equip(Profile.clean_loadout(slots), clampi(slot, 0, 1))
+		if p.model.worn != dressed:
+			p.model.dress(dressed)
+
+
+# --- Travelling together ---
+
+## You stand in this portal now, or in none (""). It takes you once you are all in it.
+func step_into(to: String) -> void:
+	_step.rpc_id(1, to)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _step(to: String) -> void:
+	if not multiplayer.is_server() or not together() or not in_lair:
+		return
+	_stepped_in[_sender()] = to
+	_portal_hums.rpc(_sender(), to)
+	if not Lair.PORTALS.any(func(p: Dictionary) -> bool: return p.to == to):
+		return
+	for id: int in company:
+		if _stepped_in.get(id, "") != to:
+			return
+	for id in multiplayer.get_peers():  # somebody is on the doorstep
+		if not company.has(id):
+			return
+	_stepped_in.clear()
+	_loadouts.clear()
+	var dressed := {}
+	var ids := company.keys()
+	for id: int in ids:
+		_loadouts[id] = company[id].loadout
+		dressed[id] = company[id].outfit
+	if to == "training":
+		_start_match.rpc(ids + [BOT_ID], true, 1, true, dressed)
+	else:
+		_start_match.rpc(ids, false, arena_choice, false, dressed)
+	_server_new_round()
+
+
+@rpc("authority", "call_local", "reliable")
+func _portal_hums(id: int, to: String) -> void:
+	keeper.waiting[id] = to
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _ask_home() -> void:
+	if multiplayer.is_server() and not in_lair:
+		_go_home.rpc()
+
+
+@rpc("authority", "call_local", "reliable")
+func _go_home() -> void:
+	enter_lair()
 
 
 ## Against the bot, which brings a wand of its own if you do.
 func practice(where := arena_choice) -> void:
-	stop_hosting()
 	var brought := profile.loadout.any(func(w: String) -> bool: return w != "")
 	_loadouts = {1: profile.loadout.duplicate(), BOT_ID: [wand_pool.pick_random() if brought else "", ""]}
 	var dressed := {}
 	for kind in Outfits.KINDS:
 		if randf() < 0.5:
 			dressed[kind] = Outfits.of_kind(kind).pick_random()
+	dressed.animal = Animals.KINDS.pick_random()
 	_start_match([1, BOT_ID], true, where, false, {1: profile.outfit, BOT_ID: dressed})
 	_server_new_round()
 
@@ -242,8 +474,67 @@ func test_wands() -> void:
 	_server_new_round()
 
 
+## Training with a dummy that stands still, and these items right in front of you.
+func try_items(names: PackedStringArray) -> void:
+	for item in names:
+		if Items.DATA.has(item):
+			items.trying.append(item)
+	_loadouts = {1: profile.loadout.duplicate()}
+	_start_match([1, BOT_ID], true, arena_choice, true, {1: profile.outfit})
+	_server_new_round()
+
+
 func choose_arena(index: int) -> void:
 	arena_choice = index
+
+
+## Picking, pulling, catching, wishing and petting; see garden.gd. The host decides, everyone sees it.
+func ask_garden(what: String, which: int) -> void:
+	_ask_garden.rpc_id(1, what, which)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _ask_garden(what: String, which: int) -> void:
+	if multiplayer.is_server() and in_lair and keeper.garden.allows(what, which):
+		_garden_event.rpc(what, which, _sender(), randi())
+
+
+@rpc("authority", "call_local", "reliable")
+func _garden_event(what: String, which: int, who: int, luck: int) -> void:
+	if in_lair:
+		keeper.garden.happen(what, which, who == multiplayer.get_unique_id(), luck)
+
+
+## Off a big mushroom. Everyone hears it.
+func bounced(where: Vector3) -> void:
+	_show_bounce.rpc(where)
+
+
+@rpc("any_peer", "call_local", "unreliable")
+func _show_bounce(where: Vector3) -> void:
+	if in_lair:
+		sounds.play_at("boing", where)
+		Effects.dust(effects, where, Vector3.UP)
+
+
+## Someone turned the stone beside the duel portal.
+func point_portal(index: int) -> void:
+	_ask_world.rpc_id(1, index)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _ask_world(index: int) -> void:
+	if multiplayer.is_server() and in_lair and index >= 0 and index < LAIR:
+		_set_world.rpc(index)
+
+
+@rpc("authority", "call_local", "reliable")
+func _set_world(index: int) -> void:
+	choose_arena(index)
+	if in_lair:
+		var where: Vector3 = Lair.PORTALS[0].where
+		Effects.burst(effects, where + Vector3(0, 1.8, 0.4), Lair.WORLDS[index], 1.3)
+		sounds.play_at("portal", where + Vector3.UP, -6.0)
 
 
 func _show_arena(index: int) -> void:
@@ -282,6 +573,8 @@ func _make_nav() -> void:
 	mesh.agent_max_climb = 0.25
 	mesh.agent_max_slope = 42.0
 	mesh.filter_baking_aabb = AABB(Vector3(-arena.radius, arena.floor_y - 0.5, -arena.radius), Vector3(arena.radius * 2.0, 5.5 - arena.floor_y, arena.radius * 2.0))
+	if arena.walkable.has_volume():
+		mesh.filter_baking_aabb = arena.walkable
 	var source := NavigationMeshSourceGeometryData3D.new()
 	NavigationServer3D.parse_source_geometry_data(mesh, source, arena)
 	NavigationServer3D.bake_from_source_geometry_data(mesh, source)
@@ -293,23 +586,55 @@ func _make_nav() -> void:
 	region.navigation_mesh = mesh
 
 
-## Testing mode: the dummy stands still, or fights back with a random wand.
+## Testing mode: the nearest dummy stands still, or fights back with a random wand.
 func _toggle_dummy() -> void:
-	var dummy := opponent_of(multiplayer.get_unique_id())
-	if dummy == null:
+	_wake_dummy.rpc_id(1)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _wake_dummy() -> void:
+	var me: Player = players.get(_sender())
+	if not multiplayer.is_server() or not training or me == null:
 		return
-	dummy.passive = not dummy.passive
-	dummy.equip(["", ""])
-	dummy.take_wand("" if dummy.passive else wand_pool.pick_random())
+	var dummy: Player = null
+	for foe in foes_of(me.peer_id):
+		if foe.is_bot and (dummy == null or foe.global_position.distance_to(me.global_position) < dummy.global_position.distance_to(me.global_position)):
+			dummy = foe
+	if dummy:
+		_set_dummy.rpc(dummy.peer_id, not dummy.passive, "" if not dummy.passive else wand_pool.pick_random())
 
 
-func leave(message: String) -> void:
+@rpc("authority", "call_local", "reliable")
+func _set_dummy(id: int, passive: bool, wand: String) -> void:
+	var dummy: Player = players.get(id)
+	if dummy:
+		dummy.passive = passive
+		dummy.equip(["", ""])
+		dummy.take_wand(wand)
+
+
+## Home from a duel. With friends you all go, and stay together.
+func leave(message := "") -> void:
+	if together():
+		if not in_lair:
+			_ask_home.rpc_id(1)
+	elif is_hosting() or not multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		enter_lair(message)
+	else:
+		part(message)
+
+
+## Ends a visit, or an attempt at one, and takes you to your own lair.
+func part(message := "") -> void:
 	# Losing the host raises two signals; the first one has already cleaned up.
 	if message != "" and not multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		return
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	company = {}
+	_settled.clear()
+	_at_door.clear()
 	enter_lair(message)
 
 
@@ -334,12 +659,12 @@ func _start_match(ids: Array, with_bot: bool, arena_index: int, test_mode: bool,
 	_show_arena(arena_index)
 	_place_stands(arena.test_stands if training else arena.stands)
 	items.lay_out(arena)
-	if with_bot:
+	if with_bot and multiplayer.is_server():
 		_make_nav()
 	scores.clear()
 	for i in ids.size():
 		var id: int = ids[i]
-		_add_mage(id, id == multiplayer.get_unique_id(), with_bot and id == BOT_ID, i, outfits.get(id, {}))
+		_add_mage(id, id == multiplayer.get_unique_id(), with_bot and id == BOT_ID, (2 if id == BOT_ID else _look(id)) if together() else i, outfits.get(id, {}))
 		scores[id] = 0
 	if training:
 		_make_dummy(players[BOT_ID], Vector3(0, 0, -8.5))
@@ -356,7 +681,7 @@ func foes_of(id: int) -> Array[Player]:
 	var out: Array[Player] = []
 	var me: Player = players.get(id)
 	for other: Player in players.values():
-		if other == me or (me and me.is_bot and other.is_bot):
+		if other == me or other.down or (me and me.is_bot and other.is_bot):
 			continue
 		if in_lair and me and absf(other.global_position.y - me.global_position.y) > 3.0:
 			continue
@@ -407,7 +732,11 @@ func _server_new_round() -> void:
 	var wands := wand_pool.duplicate()
 	if not training:
 		wands.shuffle()
-	_prepare_round.rpc(scores, wands.slice(0, stands.size()), _loadouts)
+	# With more than two of you, everyone gets a corner, and not the same one each time.
+	var seats := range(maxi(arena.corners.size(), players.size()))
+	if _fighters().size() > 2:
+		seats.shuffle()
+	_prepare_round.rpc(scores, wands.slice(0, stands.size()), _loadouts, seats)
 	items.server_stock()
 	var session := _session
 	await get_tree().create_timer(2.0).timeout
@@ -416,7 +745,7 @@ func _server_new_round() -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _prepare_round(new_scores: Dictionary, wands: Array, loadouts: Dictionary) -> void:
+func _prepare_round(new_scores: Dictionary, wands: Array, loadouts: Dictionary, seats: Array) -> void:
 	scores = new_scores
 	round_active = false
 	match_over = false
@@ -426,11 +755,14 @@ func _prepare_round(new_scores: Dictionary, wands: Array, loadouts: Dictionary) 
 	_zones.clear()
 	var i := 0
 	for p: Player in players.values():
-		p.reset_to(p.post if training and p.is_bot else arena.spawns[i], PI * i)
+		var spot: Vector3 = arena.spawns[i] if _fighters().size() <= 2 and i < 2 else arena.corners[seats[i] % arena.corners.size()]
+		if training and p.is_bot:
+			spot = p.post
+		p.reset_to(spot, atan2(spot.x, spot.z))
 		p.equip(loadouts.get(p.peer_id, []))
 		i += 1
 	for k in stands.size():
-		stands[k].hold(wands[k])
+		stands[k].hold(wands[k] if k < wands.size() else "")
 
 
 @rpc("authority", "call_local", "reliable")
@@ -447,9 +779,6 @@ func _end_round(winner: int, new_scores: Dictionary, final: bool) -> void:
 	round_active = false
 	scores = new_scores
 	match_over = final
-	var loser := opponent_of(winner)
-	if loser:
-		loser.create_tween().tween_property(loser.get_node("Model"), "rotation:x", PI / 2, 0.5)
 	for p: Player in players.values():
 		p.cancel_stroke()
 	var won := winner == multiplayer.get_unique_id()
@@ -458,23 +787,23 @@ func _end_round(winner: int, new_scores: Dictionary, final: bool) -> void:
 	if final:
 		keeper.refill()
 		pay += WIN_COINS if won else LOSS_COINS
-	earn(pay * (2 if multiplayer.multiplayer_peer is ENetMultiplayerPeer else 1))
+	earn(pay * (2 if together() else 1))
 	var hero: Player = players.get(winner)
 	if hero:
 		Effects.burst(effects, hero.global_position + Vector3.UP * 2.6, Color(1.0, 0.75, 0.25), 1.6 if final else 0.9)
 	if final:
-		_open_gates(loser)
+		_open_gates()
 
 
 ## After the last round two portals open near you: one home, one for a rematch.
-func _open_gates(loser: Player) -> void:
+func _open_gates() -> void:
 	var session := _session
 	await get_tree().create_timer(1.3).timeout
 	var me := local_player()
 	if session != _session or not match_over or me == null:
 		return
-	if is_instance_valid(loser):  # up again, or they could not walk through one
-		loser.create_tween().tween_property(loser.get_node("Model"), "rotation:x", 0.0, 0.4)
+	for p: Player in players.values():
+		p.get_up()  # or they could not walk through one
 	var ways: Array[String] = ["home", "rematch"]
 	for reach: float in [4.5, 3.4, 2.4]:
 		for step in 12:
@@ -569,8 +898,8 @@ func _physics_process(delta: float) -> void:
 		p.shield_time = maxf(0.0, p.shield_time - delta)
 		if p.shield_time <= 0.0:
 			p.shield = 0.0
-		if not in_lair:
-			_sync_stats.rpc(p.peer_id, p.health, p.mana, p.shield, timers)
+		for id: int in listeners():
+			_sync_stats.rpc_id(id, p.peer_id, p.health, p.mana, p.shield, timers)
 
 
 @rpc("authority", "call_remote", "unreliable")
@@ -597,14 +926,12 @@ func request_cast(spell: String, target: Vector3, accuracy: float) -> void:
 
 func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> void:
 	var caster: Player = players.get(id)
-	if caster == null or not round_active or not spell in Wands.spells(caster.wand):
+	if caster == null or not caster.can_act() or not spell in Wands.spells(caster.wand):
 		return
 	if not target.is_finite() or not is_finite(accuracy):
 		return
 	var data: Dictionary = Spells.DATA[spell]
 	var now := Time.get_ticks_msec() / 1000.0
-	if data.has("lift") and caster.is_airborne():
-		return
 	if caster.mana < data.mana or now - _last_cast.get(id, -10.0) < CAST_COOLDOWN:
 		return
 	_last_cast[id] = now
@@ -680,7 +1007,9 @@ func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> vo
 			caster.health = minf(100.0, caster.health + data.amount * power)
 			_show_burst.rpc(caster.chest_position(), spell, 1.0)
 		"leap":
-			_leaps[id] = {"power": power, "critical": critical, "aloft": false, "until": now + 4.0}
+			# Leaping again before you come down adds to the landing.
+			var before: Dictionary = _leaps.get(id, {"power": 0.0, "critical": false})
+			_leaps[id] = {"power": before.power + power, "critical": before.critical or critical, "aloft": caster.is_airborne(), "until": now + 8.0}
 			_show_burst.rpc(caster.global_position, spell, 0.7)
 			_push.rpc(id, Vector3.UP * data.lift)
 		"blink":
@@ -698,7 +1027,7 @@ func request_slap() -> void:
 func server_slap(id: int) -> void:
 	var p: Player = players.get(id)
 	var now := Time.get_ticks_msec() / 1000.0
-	if p == null or not round_active or now < _next_slap.get(id, 0.0):
+	if p == null or not p.can_act() or now < _next_slap.get(id, 0.0):
 		return
 	_next_slap[id] = now + SLAP.every
 	p.cloak_time = 0.0
@@ -735,7 +1064,7 @@ func _launch(spell: String, from: Vector3, target: Vector3) -> Vector3:
 	return (aim - from) / flight + Vector3.UP * data.gravity * flight * 0.5
 
 
-## Frog Leap: the ground shakes a little where you come down.
+## Frog Leap: the ground shakes where you come down, harder for every leap since you left it.
 func _watch_leap(id: int) -> void:
 	var leap: Dictionary = _leaps[id]
 	var p: Player = players[id]
@@ -801,7 +1130,7 @@ func request_wand(stand: int) -> void:
 ## Fills an empty slot, or swaps with the wand in hand, which is left behind for the other mage.
 func server_take_wand(id: int, stand: int) -> void:
 	var p: Player = players.get(id)
-	if p == null or not round_active or stand < 0 or stand >= stands.size() or stands[stand].wand == "" or stands[stand].wand in p.slots:
+	if p == null or not p.can_act() or stand < 0 or stand >= stands.size() or stands[stand].wand == "" or stands[stand].wand in p.slots:
 		return
 	# A little slack for network delay.
 	if p.global_position.distance_to(stands[stand].global_position) < Player.SWAP_RANGE + 1.0:
@@ -886,13 +1215,22 @@ func _server_damage(target: Player, amount: float, critical := false) -> void:
 	if training:
 		target.health = 100.0
 		_show_burst.rpc(target.chest_position(), "heal", 1.0)
-		if in_lair and not target.is_local:
-			keeper.spill(target.chest_position() + Vector3.UP, DUMMY_COINS)
-		elif not target.is_local:
-			earn(DUMMY_COINS)
+		if target.is_bot:
+			_pay_for_dummy.rpc(target.chest_position() + Vector3.UP)
 		return
-	var winner := opponent_of(target.peer_id).peer_id
-	scores[winner] += 1
+	_fell.rpc(target.peer_id)
+	_check_round(target.peer_id)
+
+
+## The round ends when one mage is left standing.
+func _check_round(last_down := 0) -> void:
+	var standing := players.values().filter(func(p: Player) -> bool: return not p.down)
+	if standing.size() > 1:
+		return
+	if standing.is_empty():
+		standing = players.values().filter(func(p: Player) -> bool: return p.peer_id != last_down)
+	var winner: int = standing[0].peer_id
+	scores[winner] = scores.get(winner, 0) + 1
 	var final: bool = scores[winner] >= WINS_NEEDED
 	_end_round.rpc(winner, scores, final)
 	if not final:
@@ -903,6 +1241,27 @@ func _server_damage(target: Player, amount: float, critical := false) -> void:
 
 
 # --- Things every machine shows ---
+
+## At home the coins fall on the floor. Everyone finds their own.
+@rpc("authority", "call_local", "reliable")
+func _pay_for_dummy(where: Vector3) -> void:
+	if in_lair:
+		keeper.spill(where, DUMMY_COINS)
+	else:
+		earn(DUMMY_COINS)
+
+
+@rpc("authority", "call_local", "reliable")
+func _fell(id: int) -> void:
+	var p: Player = players.get(id)
+	if p:
+		p.fall()
+
+
+@rpc("authority", "call_local", "reliable")
+func _smash(where: Vector3, reach: float) -> void:
+	keeper.break_pots(where, reach)
+
 
 @rpc("any_peer", "call_local", "reliable")
 func announce_loaded(spell: String, critical: bool) -> void:

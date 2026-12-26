@@ -281,6 +281,73 @@ def slap(r):
     return reverb(b, 0.18)
 
 
+def croak(r):
+    b = silence(0.6)
+    for at, long, f in ((0.0, 0.1, 150), (0.13, 0.2, 190)):
+        for k in range(int(long / 0.016)):
+            add(b, tone(0.03, f * 2.2, f * 1.6, decay=70, attack=0.002, fm=2.0, ratio=1.5), at + k * 0.016, 0.7)
+    return reverb(b, 0.2)
+
+
+def hoot(r):
+    b = silence(2.6)
+    for at, long, f in ((0.0, 0.22, 372), (0.42, 0.16, 366), (0.66, 0.75, 384)):
+        add(b, tone(long + 0.2, f, f * 0.93, decay=4 / (long + 0.2), attack=0.05, fm=0.25, ratio=2.0), at, 0.9)
+        add(b, noise(r, long, 420, 380, 3.0, decay=6, attack=0.05), at, 0.12)
+    return reverb(b, 0.5)
+
+
+def boing(r):
+    b = silence(0.8)
+    add(b, tone(0.5, 130, 520, decay=8, attack=0.004, fm=1.6, ratio=1.5, fm_decay=9), gain=0.9)
+    add(b, tone(0.3, 90, 200, decay=14, attack=0.002), gain=0.8)
+    return reverb(b, 0.15)
+
+
+def chime(r):
+    b = silence(1.8)
+    for i, f in enumerate((1175, 1568, 1976, 2637)):
+        add(b, tone(1.0, f, decay=5, fm=0.7, ratio=3.0), i * 0.09, 0.35)
+    return reverb(b, 0.45)
+
+
+def shriek(r):
+    """A mandrake that did not want to be pulled up."""
+    b = silence(1.5)
+    for i, f in enumerate((1250, 1480, 1120)):
+        add(b, tone(0.42, f * 0.7, f * 1.25, decay=3.5, attack=0.02, fm=2.6, ratio=0.52, fm_decay=1.5), i * 0.3, 0.6)
+        add(b, tone(0.42, f * 1.42, f * 2.4, decay=5, attack=0.02, fm=1.5, ratio=0.21, fm_decay=2), i * 0.3, 0.25)
+    add(b, noise(r, 0.9, 2600, 3400, 1.2, decay=3, attack=0.03), gain=0.3)
+    return reverb(b, 0.22)
+
+
+def purr(r):
+    b = silence(2.8)
+    for i in range(62):
+        at = i * 0.04
+        swell = 0.55 + 0.45 * (1 if (at % 1.3) < 0.75 else 0.45)
+        add(b, noise(r, 0.045, 210, 150, 1.4, decay=60, attack=0.004), at, 1.1 * swell)
+        add(b, tone(0.05, 88, 70, decay=45, attack=0.004), at, 0.55 * swell)
+    return reverb(b, 0.08)
+
+
+def splash(r):
+    b = silence(1.3)
+    add(b, tone(0.16, 320, 760, decay=16, attack=0.004), gain=0.8)
+    add(b, noise(r, 0.35, 1500, 600, 0.9, decay=11), 0.02, 0.5)
+    for i, f in enumerate((900, 1240, 1010)):
+        add(b, tone(0.1, f, f * 1.5, decay=30, attack=0.003), 0.2 + i * 0.11, 0.25)
+    return reverb(b, 0.4)
+
+
+def pluck(r):
+    b = silence(0.7)
+    add(b, noise(r, 0.12, 700, 1900, 1.0, decay=22), gain=0.7)
+    add(b, tone(0.14, 240, 620, decay=18, attack=0.003), 0.05, 0.9)
+    add(b, tone(0.4, 1320, decay=9, fm=0.5), 0.12, 0.22)
+    return reverb(b, 0.2)
+
+
 def drink(r):
     b = silence(1.2)
     for i in range(3):
@@ -316,6 +383,25 @@ def leap(r):
     add(b, tone(0.4, 180, 720, decay=5, attack=0.01, fm=1.5, ratio=1.5), 0.12, 0.5)
     add(b, noise(r, 0.4, 300, 1800, 1.5, decay=6, attack=0.05), 0.12, 0.35)
     return reverb(b, 0.12)
+
+
+def hop(r):
+    b = silence(0.9)
+    add(b, tone(0.3, 240, 620, decay=6, attack=0.005, fm=1.2, ratio=2.0), gain=0.6)
+    for i, f in enumerate((880, 1320)):
+        add(b, tone(0.6, f, decay=7, fm=0.8, ratio=3.0), 0.04 + i * 0.06, 0.35)
+    add(b, noise(r, 0.35, 700, 2600, 1.5, decay=8, attack=0.03), gain=0.4)
+    return reverb(b, 0.3)
+
+
+def void(r):
+    """Two seconds of everything being sucked in."""
+    b = silence(2.5)
+    for i in range(36):  # quicker and louder towards the end
+        t = i / 36
+        add(b, tone(0.16, 60 + 120 * t * t, 48, decay=9, attack=0.03, fm=2.0, ratio=0.5), 2.2 * t ** 0.75, 0.25 + 0.5 * t)
+        add(b, noise(r, 0.2, 260 + 1900 * t * t, 200 + 1200 * t, 1.6, decay=8, attack=0.05), 2.2 * t ** 0.75, 0.15 + 0.5 * t)
+    return reverb(b, 0.3)
 
 
 def page(r):
@@ -663,8 +749,8 @@ SOUNDS = {f.__name__: (f, p) for f, p in (
     (cast_fireball, .7), (hit_fireball, .9), (cast_ice, .55), (hit_ice, .7), (lightning, .9), (shield, .6),
     (heal, .6), (blink, .65), (ready, .45), (critical, .55), (cast_spark, .5), (hit_spark, .55), (fire_ring, .75), (ice_wall, .75),
     (skate, .5), (pickup, .6), (cast_boulder, .7), (hit_boulder, .9), (stone_skin, .7), (quake, .9),
-    (cast_air_slash, .55), (hit_air_slash, .7), (whirlwind, .6), (rune_shield, .55), (leap, .6), (page, .4), (cast_soul_drain, .6),
-    (hit_soul_drain, .65), (cloak, .55), (swap, .6), (coin, .5), (gunshot, .9), (ricochet, .5), (boom, .9), (throw, .45), (drink, .6), (slap, .85), (smash, .65), (brew, .55), (potion, .6), (portal, .6), (deflect, .6), (critical_hit, .85), (fizzle, .5), (hurt, .8), (blocked, .55), (round_start, .7),
+    (cast_air_slash, .55), (hit_air_slash, .7), (whirlwind, .6), (rune_shield, .55), (leap, .6), (hop, .5), (void, .8), (page, .4), (cast_soul_drain, .6),
+    (hit_soul_drain, .65), (cloak, .55), (swap, .6), (coin, .5), (gunshot, .9), (ricochet, .5), (boom, .9), (throw, .45), (drink, .6), (slap, .85), (croak, .5), (hoot, .45), (boing, .55), (chime, .45), (shriek, .55), (purr, .6), (splash, .55), (pluck, .55), (smash, .65), (brew, .55), (potion, .6), (portal, .6), (deflect, .6), (critical_hit, .85), (fizzle, .5), (hurt, .8), (blocked, .55), (round_start, .7),
     (win, .65), (lose, .65), (draw_loop, .35), (ambience, .5), (music, .6), (showdown, .6))}
 for n in (1, 2, 3):
     SOUNDS["step%d" % n] = (step, .5)

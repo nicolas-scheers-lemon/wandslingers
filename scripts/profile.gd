@@ -28,6 +28,16 @@ func earn(amount: int) -> void:
 	_save()
 
 
+## For things you do not keep, such as a wish.
+func spend(amount: int) -> bool:
+	_load()
+	if coins < amount:
+		return false
+	coins -= amount
+	_save()
+	return true
+
+
 ## Pays for a wand and puts it in a free slot, if there is one.
 func buy(wand: String) -> bool:
 	_load()
@@ -59,6 +69,12 @@ func wear(id: String) -> void:
 		var kind: String = Outfits.DATA[id].kind
 		outfit[kind] = "" if outfit[kind] == id else id
 		_save()
+
+
+## The mirror turns you into another animal.
+func become(animal: String) -> void:
+	outfit.animal = animal
+	_save()
 
 
 ## "" empties the slot.
@@ -97,7 +113,7 @@ func _load() -> void:
 		if id is String and Outfits.DATA.has(id) and not id in clothes:
 			clothes.append(id)
 	outfit = Outfits.clean(file.get_value("mage", "outfit", {}))
-	for kind: String in outfit:
+	for kind in Outfits.KINDS:
 		if not outfit[kind] in clothes:
 			outfit[kind] = ""
 

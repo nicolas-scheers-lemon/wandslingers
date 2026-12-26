@@ -1,13 +1,12 @@
 class_name Coin
 extends Node3D
-## A coin on the floor of the lair. Walk close and it hops into your purse.
+## A coin that spilled out of something in the lair. Walk close and it hops into your purse.
 
 const PULL := 2.2  # metres
 const GRAB := 0.6
 
 var game: Game
 var velocity := Vector3.ZERO
-var picked_up := Callable()  # called when taken, for coins that should not come back at once
 var _age := 0.0
 var _resting := false
 var _body := MeshInstance3D.new()
@@ -42,8 +41,6 @@ func _physics_process(delta: float) -> void:
 		var purse := me.global_position + Vector3.UP * 0.7
 		var distance := global_position.distance_to(purse)
 		if distance < GRAB:
-			if picked_up.is_valid():
-				picked_up.call()
 			game.earn(1)
 			queue_free()
 			return

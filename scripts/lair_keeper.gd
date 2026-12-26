@@ -1,11 +1,13 @@
 class_name LairKeeper
 extends Node
 ## Runs the lair: portals you walk into, the shop, your wand rack, the borrowed wands downstairs,
-## and everything that pays: the cauldron, pots and loose coins.
+## and everything that pays: the cauldron and pots.
 
 const PORTAL_REACH := 0.95
+const CROWD_REACH := 1.9  # with friends over, or you would push each other out
 const SHOP_REACH := 1.9
 const RACK_REACH := 1.5
+const ALTAR_REACH := 1.75
 const BOOK_REACH := 1.9
 
 var game: Game
@@ -14,15 +16,17 @@ var tag := WoodenTag.new()
 var cauldron: Cauldron
 var book: Spellbook
 var slate: FriendSlate
+var garden: Garden
 var address := ""  # the last friend you wrote down
 
 var _broken := {}  # pots smashed since your last duel
-var _taken := {}  # loose coins picked up since then
-var _scattered: Array = []  # where the loose coins are this time
 
 var _trying := {}  # clothes you are trying on: kind -> id
 var _at := -1  # the tailor's stand you are at
 
+var waiting := {}  # who -> the portal they stand in, waiting for the other
+var _standing := ""  # the one you stand in
+var _hum := 0.0
 var _armed := false  # you must step away from a portal before one works again
 var _names: Array = Profile.PRICES.keys()
 
@@ -31,8 +35,17 @@ func _ready() -> void:
 	add_child(tag)
 
 
+## Somebody came or went: step out of a portal and in again, so nobody is whisked off by surprise.
+func start_over() -> void:
+	waiting.clear()
+	_standing = ""
+	_armed = false
+
+
 ## Called when you arrive.
 func open() -> void:
+	waiting.clear()
+	_standing = ""
 	_armed = false
 	_trying.clear()
 	_at = -1
@@ -40,9 +53,11 @@ func open() -> void:
 	_fill_room()
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	var me := game.local_player()
 	tag.rest()
+	if game.in_lair and game.together():
+		_hum_portals(delta)
 	if me == null or game.hud.is_busy():
 		return
 	_mark_stand(me)
@@ -50,6 +65,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	if me.global_position.y > Lair.CELLAR / 2.0 and me.slots != game.profile.loadout:
 		me.equip(game.profile.loadout, me.slot)
+		game.tell_friend(_outfit())
 	var pressed := Input.is_action_just_pressed("swap")
 	var lair: Lair = game.arena
 	var i := _nearest(me, lair.shop, SHOP_REACH)
@@ -62,22 +78,46 @@ func _physics_process(_delta: float) -> void:
 	_visit_tailor(me, pressed)
 	_visit_book(me, pressed)
 	_visit_friends(me, pressed)
+	_visit_world_stone(me, pressed)
+	garden.visit(me, pressed, tag, _key())
 	_visit_portals(me)  # last, as this may leave the lair
 
 
 func _visit_portals(me: Player) -> void:
+	var at := ""
+	var near := false
 	for portal in Lair.PORTALS:
 		var away: Vector3 = me.global_position - portal.where
 		if absf(away.y) > 2.0:
 			continue
 		var distance := Vector2(away.x, away.z).length()
-		if distance < PORTAL_REACH + 0.6 and not _armed:
-			return
-		if distance < PORTAL_REACH:
-			_armed = false
-			game.enter_portal(portal.to)
-			return
+		var reach := CROWD_REACH if game.together() else PORTAL_REACH
+		near = near or distance < reach + 0.6
+		if distance < reach:
+			at = portal.to
+	if near and not _armed:
+		return
 	_armed = true
+	if at != "" and not game.together():
+		_armed = false
+		game.enter_portal(at)
+	elif at != _standing:
+		_standing = at
+		game.step_into(at)
+
+
+## A portal with one of you in it calls the other.
+func _hum_portals(delta: float) -> void:
+	_hum -= delta
+	if _hum > 0.0:
+		return
+	_hum = 1.1
+	for portal in Lair.PORTALS:
+		if portal.to in waiting.values():
+			var color := Lair.portal_color(portal.to, game.arena_choice)
+			Effects.shockwave(game.effects, portal.where, color, 1.9)
+			Effects.burst(game.effects, portal.where + Vector3.UP * 3.4, color, 0.7)
+			game.sounds.play_at("portal", portal.where + Vector3.UP, -3.0)
 
 
 func is_reading() -> bool:
@@ -95,29 +135,42 @@ func _key() -> String:
 	return game.hud.key_name(KEY_E)
 
 
-## The signal fire: light it, change where you will meet, put it out. The slate: write or read an address.
+## The stone beside the duel portal: turns it to the next arena, for everyone here.
+func _visit_world_stone(me: Player, pressed: bool) -> void:
+	(game.arena as Lair).show_world(game.arena_choice)
+	if me.global_position.distance_to(Lair.WORLD_STONE) > 1.6:
+		return
+	tag.hang(Lair.WORLD_STONE + Vector3.UP * 2.2, _key())
+	if pressed:
+		game.point_portal((game.arena_choice + 1) % Game.LAIR)
+
+
+## The altar. Its bowl: light it to let friends in, put it out to be alone, or to leave if you are the guest.
+## Its rune stone: write or read an address.
 func _visit_friends(me: Player, pressed: bool) -> void:
-	var lair: Lair = game.arena
-	lair.beacon_fire.visible = game.is_hosting()
-	for i in lair.beacon.size():
-		lair.beacon[i].visible = i == game.arena_choice
-		lair.beacon[i].rotation.y += 0.03
-	if me.global_position.distance_to(Lair.BEACON) < 1.8:
-		tag.hang(Lair.BEACON + Vector3.UP * (3.3 if game.is_hosting() else 2.1), _key())
+	var lit := game.is_hosting() or game.together()
+	(game.arena as Lair).light_altar(lit)
+	var to_bowl := me.global_position.distance_to(Lair.BOWL)
+	var to_stone := me.global_position.distance_to(Vector3(Lair.SLATE.x, 0, Lair.SLATE.z))
+	if minf(to_bowl, to_stone) > ALTAR_REACH:
+		return
+	if to_bowl < to_stone:
+		tag.hang(Lair.BOWL + Vector3.UP * (2.4 if lit else 1.9), _key())
 		if pressed:
-			if not game.is_hosting():
-				game.choose_arena(0)
-				game.host()
-			elif game.arena_choice < Game.LAIR - 1:
-				game.choose_arena(game.arena_choice + 1)
-			else:
+			game.sounds.play("fizzle" if lit else "hit_fireball", -10.0)
+			if game.visiting():
+				game.part()
+			elif lit:
 				game.stop_hosting()
-			game.sounds.play("hit_fireball" if game.is_hosting() else "fizzle", -10.0)
-	elif me.global_position.distance_to(Vector3(Lair.SLATE.x, 0, Lair.SLATE.z)) < 1.7:
-		tag.hang(Lair.SLATE + Vector3(0, 1.05, 0.1), _key())
+			else:
+				game.host()
+				Effects.shockwave(game.effects, Lair.ALTAR, Lair.ALTAR_COLOR, 2.4)
+	else:
+		tag.hang(Lair.SLATE + Vector3(0, 0.95, 0.35), _key())
 		if pressed and Time.get_ticks_msec() - slate.closed_at > 200:
 			me.cancel_stroke()
 			slate.open()
+
 
 func _visit_book(me: Player, pressed: bool) -> void:
 	if me.global_position.distance_to(Lair.DESK) > BOOK_REACH:
@@ -146,6 +199,7 @@ func _visit_shop(me: Player, i: int, pressed: bool) -> void:
 		Effects.burst(game.effects, (game.arena as Lair).shop[i].global_position + Vector3.UP * 0.6, Wands.DATA[wand].color, 0.9)
 		var carried := wand in game.profile.loadout
 		me.equip(game.profile.loadout, game.profile.loadout.find(wand) if carried else me.slot)
+		game.tell_friend(_outfit())
 		_restock()
 
 
@@ -161,6 +215,7 @@ func _visit_tailor(me: Player, pressed: bool) -> void:
 			_trying.clear()
 			_dress(me)
 		return
+	_visit_mirror(me, pressed)
 	var i := _nearest(me, lair.wardrobe, 1.2)
 	var arrived := i != _at
 	_at = i
@@ -194,10 +249,28 @@ func _visit_tailor(me: Player, pressed: bool) -> void:
 		_restock()
 
 
+## The mirror shows you who you are. E: who else you could be.
+func _visit_mirror(me: Player, pressed: bool) -> void:
+	if me.global_position.distance_to(Lair.MIRROR) > 1.5:
+		return
+	tag.hang(Lair.MIRROR + Vector3(0, 3.1, -0.8), _key())
+	if pressed:
+		game.profile.become(Animals.next(me.model.animal))
+		_dress(me)
+		game.sounds.play("potion", -6.0)
+		Effects.burst(game.effects, me.chest_position(), Color(0.75, 0.6, 1.0), 1.3)
+
+
 func _dress(me: Player) -> void:
+	me.model.dress(_outfit())
+	game.tell_friend(_outfit())
+
+
+## What you have on, trying on included.
+func _outfit() -> Dictionary:
 	var outfit := game.profile.outfit.duplicate()
 	outfit.merge(_trying, true)
-	me.model.dress(outfit)
+	return outfit
 
 
 func _visit_rack(me: Player, i: int, pressed: bool) -> void:
@@ -215,6 +288,7 @@ func _visit_rack(me: Player, i: int, pressed: bool) -> void:
 			game.profile.carry(wand, into)
 	if pressed:
 		me.equip(game.profile.loadout, into)
+		game.tell_friend(_outfit())
 		game.sounds.play("pickup", -4.0)
 		_restock()
 
@@ -232,11 +306,9 @@ func _restock() -> void:
 		stand.show_state(stand.id in game.profile.clothes, stand.id in game.profile.outfit.values())
 
 
-## Pots and loose coins come back after a finished duel, not each time you walk in.
+## Pots come back after a finished duel, not each time you walk in.
 func refill() -> void:
 	_broken.clear()
-	_taken.clear()
-	_scattered.clear()
 
 
 func _fill_room() -> void:
@@ -261,24 +333,28 @@ func _fill_room() -> void:
 	book.rotation_degrees = Vector3(32, 180, 0)
 	book.add_to_group("lair_things")
 	lair.add_child(book)
-	for i in lair.pots.size():
+	garden = Garden.new()
+	garden.game = game
+	garden.add_to_group("lair_things")
+	lair.add_child(garden)
+	var smashable := lair.pots + lair.pumpkins
+	for i in smashable.size():
 		if not _broken.has(i):
 			var pot := Pot.new()
 			pot.kind = i
-			pot.position = lair.pots[i]
+			pot.pumpkin = i >= lair.pots.size()
+			pot.position = smashable[i]
 			pot.add_to_group("lair_things")
 			lair.add_child(pot)
-	if _scattered.is_empty():
-		_scattered = range(lair.loose_coins.size())
-		_scattered.shuffle()
-		_scattered.resize(5)
-	for i: int in _scattered:
-		if not _taken.has(i):
-			_drop_coin(lair.loose_coins[i] + Vector3.UP * 0.4, Vector3.ZERO).picked_up = func() -> void: _taken[i] = true
 
 
-## Breaks every pot this close to where a spell landed.
+## Breaks every pot this close to where a spell landed, for everyone who is here.
 func smash(where: Vector3, reach: float) -> void:
+	if game.in_lair:
+		game._smash.rpc(where, reach)
+
+
+func break_pots(where: Vector3, reach: float) -> void:
 	if not game.in_lair:
 		return
 	for pot: Pot in get_tree().get_nodes_in_group("pots"):
@@ -299,14 +375,13 @@ func spill(from: Vector3, count: int) -> void:
 		_drop_coin(from, Vector3(sin(angle) * 1.8, randf_range(3.5, 5.0), cos(angle) * 1.8))
 
 
-func _drop_coin(where: Vector3, velocity: Vector3) -> Coin:
+func _drop_coin(where: Vector3, velocity: Vector3) -> void:
 	var coin := Coin.new()
 	coin.game = game
 	coin.velocity = velocity
 	coin.position = where
 	coin.add_to_group("lair_things")
 	game.arena.add_child(coin)
-	return coin
 
 
 func _nearest(me: Player, stands: Array, reach: float) -> int:

@@ -12,6 +12,8 @@ const EFFECTS := {
 	"lightning": preload("res://audio/lightning.wav"),
 	"shield": preload("res://audio/shield.wav"),
 	"leap": preload("res://audio/leap.wav"),
+	"hop": preload("res://audio/hop.wav"),
+	"void": preload("res://audio/void.wav"),
 	"page": preload("res://audio/page.wav"),
 	"heal": preload("res://audio/heal.wav"),
 	"blink": preload("res://audio/blink.wav"),
@@ -30,6 +32,14 @@ const EFFECTS := {
 	"throw": preload("res://audio/throw.wav"),
 	"slap": preload("res://audio/slap.wav"),
 	"drink": preload("res://audio/drink.wav"),
+	"croak": preload("res://audio/croak.wav"),
+	"hoot": preload("res://audio/hoot.wav"),
+	"boing": preload("res://audio/boing.wav"),
+	"chime": preload("res://audio/chime.wav"),
+	"shriek": preload("res://audio/shriek.wav"),
+	"purr": preload("res://audio/purr.wav"),
+	"splash": preload("res://audio/splash.wav"),
+	"pluck": preload("res://audio/pluck.wav"),
 	"coin": preload("res://audio/coin.wav"),
 	"portal": preload("res://audio/portal.wav"),
 	"pickup": preload("res://audio/pickup.wav"),
@@ -145,10 +155,32 @@ func volume(bus: String) -> float:
 
 
 func set_volume(bus: String, value: float) -> void:
-	_settings.set_value("volume", bus, value)
+	_keep("volume", bus, value)
+	_apply_volume(bus, value)
+
+
+## How round the camera's lens is: 0 is flat, 1 a fishbowl.
+func lens() -> float:
+	return clampf(_settings.get_value("view", "lens", 0.6), 0.0, 1.0)
+
+
+func set_lens(value: float) -> void:
+	_keep("view", "lens", value)
+
+
+## How worn the camera's tape is: 0 is a clean picture.
+func noise() -> float:
+	return clampf(_settings.get_value("view", "noise", 0.5), 0.0, 1.0)
+
+
+func set_noise(value: float) -> void:
+	_keep("view", "noise", value)
+
+
+func _keep(section: String, setting: String, value: float) -> void:
+	_settings.set_value(section, setting, value)
 	if Engine.get_main_loop().get_script() == null:  # test scripts must not change real settings
 		_settings.save(SETTINGS)
-	_apply_volume(bus, value)
 
 
 func _apply_volume(bus: String, value: float) -> void:

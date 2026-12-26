@@ -41,8 +41,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, 0)
 
 [node name="Arm" type="SpringArm3D" parent="CameraPivot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 0.2, 0)
-spring_length = 3.6
+spring_length = 4.0
 margin = 0.2
 
 [node name="Camera" type="Camera3D" parent="CameraPivot/Arm"]
-fov = 70.0
+fov = 100.0

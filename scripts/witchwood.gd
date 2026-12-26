@@ -22,9 +22,10 @@ func _init() -> void:
 	spawns = [Vector3(0, 0, 15), Vector3(0, 0, -15)]
 	# In the hut, over the cauldron and up in the treehouse.
 	stands = [HUT, Vector3.ZERO, Vector3(10.9, DECK, 0)]
-	item_pairs = [Vector3(5.5, 0, 5.5), Vector3(-6, 0, 5)]
+	item_pairs = [Vector3(17, 0, 10.5), Vector3(-17.5, 0, 10.8)]
 	prize = "mushroom"
-	prize_spot = Vector3(5.5, 0, 0)
+	prize_spot = Vector3(-19.5, 0, 0)  # behind the hut
+	corners = [Vector3(-10, 0, 13), Vector3(9, 0, -13), Vector3(9, 0, 13), Vector3(-10, 0, -13)]
 	test_stands = []
 	for i in 6:
 		test_stands.append(_on_circle(TAU * (i + 0.5) / 6.0, 3.2))

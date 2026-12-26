@@ -14,7 +14,8 @@ func _initialize() -> void:
 	root.add_child(game)
 	await process_frame
 	_check("home has the usual music", game.sounds._music.music.playing and not game.sounds._music.showdown.playing)
-	game.enter_portal("duel 2")
+	game.choose_arena(2)
+	game.enter_portal("duel")
 	me = game.local_player()
 	bot = game.opponent_of(1)
 	bot._bot_cast = 999.0

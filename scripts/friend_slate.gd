@@ -1,7 +1,7 @@
 class_name FriendSlate
 extends Node3D
-## The slate beside the portal to your friends. Lean in and write down where a friend is, or, while
-## your signal fire burns, read out your own address to them.
+## The rune stone in the middle of the altar. Lean in and write down where a friend is, or, while
+## the altar's bowl burns, read out your own address to them.
 
 const TOO_LONG := 40
 
@@ -9,7 +9,6 @@ var game: Game
 var address: String:  # where the friend is; the keeper remembers it when you travel
 	get: return game.keeper.address
 	set(value): game.keeper.address = value
-var mine := PackedStringArray()  # your own addresses, while you wait for one
 var reading := false
 var closed_at := -1000
 
@@ -19,18 +18,26 @@ var _leaning: Tween
 
 
 func _ready() -> void:
-	var frame := StandardMaterial3D.new()
-	frame.albedo_color = Color(0.36, 0.2, 0.12)
-	var stone := StandardMaterial3D.new()
-	stone.albedo_color = Color(0.09, 0.11, 0.13)
-	stone.emission_enabled = true
-	stone.emission = Color(0.035, 0.045, 0.055)
-	_box(frame, Vector3.ZERO, Vector3(1.62, 1.12, 0.1))
-	_box(stone, Vector3(0, 0, 0.03), Vector3(1.46, 0.96, 0.08))
-	for side: float in [-1.0, 1.0]:
-		_box(frame, Vector3(side * 0.6, -1.0, -0.02), Vector3(0.1, 1.0, 0.1))
-	_text.position = Vector3(0, 0, 0.08)
-	_text.modulate = Color(0.9, 0.92, 0.88)
+	var rough := StandardMaterial3D.new()
+	rough.albedo_color = Color(0.3, 0.3, 0.36)
+	rough.roughness = 1.0
+	var smooth := StandardMaterial3D.new()
+	smooth.albedo_color = Color(0.08, 0.1, 0.12)
+	smooth.emission_enabled = true
+	smooth.emission = Color(0.02, 0.05, 0.05)
+	_box(rough, Vector3(0, -0.45, -0.08), Vector3(1.95, 2.35, 0.34))
+	_box(rough, Vector3(-0.12, 0.76, -0.08), Vector3(1.5, 0.22, 0.32))
+	_box(smooth, Vector3(0, 0, 0.06), Vector3(1.5, 0.98, 0.1))
+	var body := StaticBody3D.new()
+	body.collision_mask = 0
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	shape.shape.size = Vector3(1.95, 2.5, 0.34)
+	shape.position = Vector3(0, -0.4, -0.08)
+	body.add_child(shape)
+	add_child(body)
+	_text.position = Vector3(0, 0, 0.12)
+	_text.modulate = Lair.ALTAR_COLOR.lightened(0.35)
 	_text.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_text.width = 90
 	add_child(_text)
@@ -49,7 +56,7 @@ func _box(material: Material, where: Vector3, size: Vector3) -> void:
 
 func _process(_delta: float) -> void:
 	if game.is_hosting():
-		_text.text = "I am at\n\n%s" % "\n".join(mine)
+		_text.text = "I am at\n\n%s" % "\n".join(game.addresses)
 	else:
 		var cursor := "_" if reading and Time.get_ticks_msec() % 900 < 500 else " "
 		_text.text = "My friend is at\n\n%s%s" % [address, cursor if reading or address != "" else "?"]
@@ -100,7 +107,7 @@ func _input(event: InputEvent) -> void:
 		if event.is_action_pressed("ui_cancel") or (game.is_hosting() and not event.is_echo()):
 			close()
 		elif event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
-			if address == "":
+			if address == "" or game.together():
 				close()
 			else:
 				reading = false

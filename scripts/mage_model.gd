@@ -1,6 +1,6 @@
 class_name MageModel
 extends Node3D
-## The bug-eyed mage, built from simple shapes. Feet at the origin, facing -Z.
+## A mage: one of the animals in robe, cape and hat, built from simple shapes. Feet at the origin, facing -Z.
 
 ## A foot touched the ground.
 signal stepped
@@ -11,14 +11,19 @@ const ANKLE := 0.14
 const TOP_SPEED := 6.5
 const CAPE_LENGTH := 0.92
 
+## The ones friends wear, in the order they arrive.
+const PLAYER_LOOKS: Array[int] = [0, 1, 5, 6]
 const LOOKS := [
-	{"cloth": Color(0.93, 0.55, 0.16), "trim": Color(0.5, 0.1, 0.3), "skin": Color(0.2, 0.17, 0.33)},
-	{"cloth": Color(0.2, 0.66, 0.55), "trim": Color(0.95, 0.8, 0.35), "skin": Color(0.42, 0.2, 0.26)},
+	{"cloth": Color(0.93, 0.55, 0.16), "trim": Color(0.5, 0.1, 0.3), "animal": "cat"},
+	{"cloth": Color(0.2, 0.66, 0.55), "trim": Color(0.95, 0.8, 0.35), "animal": "fox"},
 	# A training dummy of sackcloth and straw, and the shopkeeper.
-	{"cloth": Color(0.72, 0.55, 0.3), "trim": Color(0.55, 0.2, 0.15), "skin": Color(0.78, 0.66, 0.42)},
-	{"cloth": Color(0.3, 0.16, 0.5), "trim": Color(0.95, 0.72, 0.25), "skin": Color(0.32, 0.45, 0.3)},
+	{"cloth": Color(0.72, 0.55, 0.3), "trim": Color(0.55, 0.2, 0.15), "animal": "dummy"},
+	{"cloth": Color(0.3, 0.16, 0.5), "trim": Color(0.95, 0.72, 0.25), "animal": "barn_owl"},
 	# The tailor
-	{"cloth": Color(0.75, 0.3, 0.45), "trim": Color(0.98, 0.88, 0.7), "skin": Color(0.5, 0.36, 0.5)},
+	{"cloth": Color(0.75, 0.3, 0.45), "trim": Color(0.98, 0.88, 0.7), "animal": "hare"},
+	# The third and fourth mage
+	{"cloth": Color(0.35, 0.45, 0.95), "trim": Color(0.9, 0.9, 1.0), "animal": "wolf"},
+	{"cloth": Color(0.85, 0.25, 0.55), "trim": Color(0.2, 0.12, 0.3), "animal": "toad"},
 ]
 
 var wand_tip: MeshInstance3D
@@ -27,6 +32,7 @@ var item_place: Node3D  # in the free hand
 
 var _ghostly := false
 var worn := {}
+var animal := ""
 var _look := 0
 var _holding := ""
 var _spare := ""
@@ -58,6 +64,8 @@ var _wand: Node3D
 var _free_arm: Node3D
 var _body: Node3D
 var _hat_tip: Node3D
+var _flops: Array = []  # two springs for each joint of the tip
+var _tail: Node3D
 var _flow := Vector3.ZERO  # smoothed movement, in the mage's own space
 var _phase := 0.0  # run cycle, 0..1
 var _raise := 0.0
@@ -100,9 +108,11 @@ func build(look: int, outfit := {}) -> void:
 	var colors: Dictionary = LOOKS[look % LOOKS.size()].duplicate()
 	if worn.robe != "":
 		colors.merge(Outfits.DATA[worn.robe], true)
-	var skin := _plain(colors.skin)
-	var trim := _plain(colors.trim)
-	var boot := _plain(colors.cloth.darkened(0.45))
+	animal = worn.animal if worn.animal != "" else colors.animal
+	var skin := Animals.hide(animal, "fur")
+	var paw := Animals.hide(animal, "dark") if animal in ["fox", "wolf", "bat"] else skin
+	var trim := Outfits._plain(colors.trim)
+	var boot := Outfits._plain(colors.cloth.darkened(0.45))
 
 	for side: float in [-1.0, 1.0]:
 		var thigh := _pivot(self, Vector3.ZERO)
@@ -113,7 +123,7 @@ func build(look: int, outfit := {}) -> void:
 		var foot := _pivot(self, Vector3.ZERO)
 		_part(foot, _tube(0.1, 0.09, 0.18), boot, Vector3(0, 0.02, 0))
 		_part(foot, _ball(0.12), boot, Vector3(0, -0.05, -0.07), Vector3.ZERO, Vector3(0.9, 0.75, 1.5))
-		_legs.append({"side": side, "thigh": thigh, "shin": shin, "foot": foot})
+		_legs.append({"side": side, "thigh": thigh, "shin": shin, "foot": foot, "runes": _pivot(foot, Vector3.ZERO)})
 
 	_body = _pivot(self, Vector3.ZERO)
 	# What is left when the clothes have burned: a round belly and spotted shorts.
@@ -143,15 +153,8 @@ func build(look: int, outfit := {}) -> void:
 
 	var head := _pivot(_body, Vector3(0, 1.36, 0))
 	_head = head
-	_part(head, _ball(0.25), skin, Vector3.ZERO, Vector3.ZERO, Vector3(1.08, 0.88, 0.95))
-	var white := _plain(Color(0.95, 0.88, 0.8), 0.25)
-	var black := _plain(Color(0.02, 0.01, 0.03), 0.2)
-	for side: float in [-1.0, 1.0]:
-		# One eye is a little bigger than the other.
-		var size := 0.115 if side < 0.0 else 0.098
-		_part(head, _ball(size), white, Vector3(side * 0.135, 0.03, -0.18))
-		_part(head, _ball(size * 0.55), black, Vector3(side * 0.125, 0.03, -0.18 - size * 0.62))
-		_part(head, _ball(0.07), skin, Vector3(side * 0.27, -0.02, 0.02), Vector3.ZERO, Vector3(0.6, 1.2, 1))
+	Animals.build_head(head, animal)
+	_tail = Animals.build_tail(_body, animal)
 
 	var hat := _pivot(head, Vector3(0, 0.13, 0.02), Vector3(6, 0, 0))
 	_hat = hat
@@ -159,6 +162,11 @@ func build(look: int, outfit := {}) -> void:
 		_hat_tip = Outfits.build_hat(hat, worn.hat)
 	else:
 		_own_hat(hat, colors, trim)
+
+	_flops.clear()
+	if _hat_tip:
+		for i in Outfits.FLOPS:
+			_flops.append([Vector2(0.28, 0), Vector2(-0.3, 0)])
 
 	_pet = null
 	if worn.extra != "":
@@ -172,9 +180,9 @@ func build(look: int, outfit := {}) -> void:
 			_pet = _pivot(_body, Vector3(-0.58 if on == "air" else -0.25, _pet_height, 0.04))
 			Outfits.build_extra(_pet, worn.extra)
 
-	_free_arm = _arm(-1.0, colors, skin)
+	_free_arm = _arm(-1.0, colors, skin, paw)
 	item_place = _pivot(_free_arm, Vector3(0, -0.5, 0), Vector3(-90, 0, 0))
-	_wand_arm = _arm(1.0, colors, skin)
+	_wand_arm = _arm(1.0, colors, skin, paw)
 	_wand = _pivot(_wand_arm, Vector3(0, -0.47, 0), Vector3(-75, 0, 0))
 	wand_tip = _part(_wand_arm, _ball(0.09), null, Vector3.ZERO)
 	_belt = _pivot(_body, Vector3(-0.33, 0.62, 0.02), Vector3(8, 0, 24))
@@ -186,16 +194,14 @@ func build(look: int, outfit := {}) -> void:
 	_light.omni_range = 5.0
 	wand_tip.add_child(_light)
 	set_charge(false, false, Color.WHITE)
-	_make_burnable([skin, white, black, shorts])
+	_make_burnable([skin, paw, shorts])
 
 
 ## The tall pointy hat every mage starts with, in the colours of the robe.
 func _own_hat(hat: Node3D, colors: Dictionary, trim: Material) -> void:
 	_part(hat, _tube(0.285, 0.3, 0.07), trim, Vector3(0, 0.02, 0))
 	_part(hat, _tube(0.15, 0.28, 0.46), Outfits.cloth(colors, -0.23, 0.09), Vector3(0, 0.26, 0))
-	_hat_tip = _pivot(hat, Vector3(0, 0.48, 0), Vector3(14, 0, -12))
-	_part(_hat_tip, _ball(0.151), Outfits.cloth(colors, -9.0, 0.0), Vector3.ZERO)  # hides the joint when it bends
-	_part(_hat_tip, _tube(0.015, 0.152, 0.44), Outfits.cloth(colors, -9.0, 0.0), Vector3(0, 0.2, 0))
+	_hat_tip = Outfits.floppy_tip(hat, 0.48, 0.152, 0.6, Outfits.cloth(colors, -9.0, 0.0))
 
 
 ## "" leaves the hand empty, so spells gather at the fingertips instead.
@@ -215,7 +221,7 @@ func _make_burnable(spared: Array) -> void:
 	_burning.append(scorch)
 	for part: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
 		var stuff := part.material_override
-		if part == wand_tip or stuff in spared or _wand.is_ancestor_of(part) or _belt.is_ancestor_of(part) or (_pet and _pet.is_ancestor_of(part)):
+		if part == wand_tip or stuff in spared or part.has_meta("animal") or _wand.is_ancestor_of(part) or _belt.is_ancestor_of(part) or (_pet and _pet.is_ancestor_of(part)):
 			continue
 		if stuff is ShaderMaterial and stuff.shader == preload("res://shaders/cloth.gdshader"):
 			_burning.append(stuff)
@@ -268,10 +274,36 @@ func set_item(item: String, left: int) -> void:
 	_item_left = left
 	for part in item_place.get_children():
 		part.free()
-	Items.build(item_place, item, left)
+	for leg in _legs:  # boots go on your feet
+		var runes: Node3D = leg.runes
+		for part in runes.get_children():
+			part.free()
+		if item == "boots":
+			Items._put(runes, Items._tube(0.112, 0.112, 0.045), Effects.glow(Items.DATA.boots.color), Vector3(0, 0.1, 0))
+			Items.boot_runes(runes, left, Vector3(0, 0.02, 0), 0.105, leg.side)
+	if item != "boots":
+		Items.build(item_place, item, left)
 	if _ghostly:
 		for part: MeshInstance3D in item_place.get_children():
 			part.transparency = 0.7
+
+
+func open_tome(open: bool) -> void:
+	for part in item_place.get_children():
+		part.free()
+	Items.build(item_place, "tome", 0 if open else 1)
+
+
+## A second jump, off nothing: the legs snap up and the hat is left behind.
+func hop() -> void:
+	_squash.y -= 2.4
+	_press_hat()
+
+
+func _press_hat() -> void:
+	for joint: Array in _flops:
+		joint[0].y += 11.0
+		joint[1].y -= 3.0
 
 
 ## The arm goes out to throw or shoot, or up to the mouth.
@@ -322,7 +354,7 @@ func animate(delta: float, motion: Vector3, airborne: bool, raise_wand: bool) ->
 	var moving := clampf(speed / 2.0, 0.0, 1.0)
 	var push := (_flow - before) / maxf(delta, 0.001)  # acceleration drives the loose bits
 	_air = lerpf(_air, 1.0 if airborne else 0.0, _ease(delta, 14.0))
-	_hold = lerpf(_hold, 1.0 if _item != "" else 0.0, _ease(delta, 10.0))
+	_hold = lerpf(_hold, 1.0 if _item not in ["", "boots"] else 0.0, _ease(delta, 10.0))
 	_reach = maxf(0.0, _reach - delta * 1.8)
 	_slap = maxf(0.0, _slap - delta * 3.0)
 	_whip = _spring(_whip, 0.0, 110.0, 7.0, delta)
@@ -331,6 +363,8 @@ func animate(delta: float, motion: Vector3, airborne: bool, raise_wand: bool) ->
 	if _was_airborne and not airborne:
 		_squash.y -= 3.2
 		stepped.emit()
+	if airborne and not _was_airborne and motion.y > 1.0:
+		_press_hat()  # the jump leaves the tip behind
 	_was_airborne = airborne
 
 	# Turn the hips toward diagonal and sideways movement; the head keeps facing the enemy.
@@ -448,10 +482,22 @@ func _move_cloth(delta: float, push: Vector3, run: float, rise: float) -> void:
 	_robe.set_shader_parameter("puff", clampf(-rise * 0.012, -0.03, 0.12) * _air)
 	_hat_x = _spring(_hat_x, 0.2 - _flow.z * 0.04 - push.z * 0.006 + sin(_phase * TAU * 2.0) * 0.14 * run, 90.0, 6.5, delta)
 	_hat_z = _spring(_hat_z, -0.2 + _flow.x * 0.06 + push.x * 0.006 + sin(_time * 1.7) * 0.03, 90.0, 6.5, delta)
+	if _tail:  # swishes when you stand still, streams out behind a run
+		_tail.rotation = Vector3(clampf(_hat_x.x * -0.25 - run * 0.2 - _air * 0.3, -0.6, 0.3), sin(_time * 1.9) * 0.22 * (1.0 - run) + sin(_phase * TAU) * 0.3 * run, -_sway_x.x)
 	if _pet:
 		_pet.position.y = _pet_height + sin(_time * 2.6) * (0.05 if _pet_height > 1.4 else 0.006)
-	if _hat_tip:
-		_hat_tip.rotation = Vector3(clampf(_hat_x.x, -0.9, 1.0), 0, clampf(_hat_z.x, -0.9, 0.9))
+	# Every joint of the tip chases the one below it, so a flop travels up to the point.
+	# Going up presses all of it down at once, falling lifts it.
+	var aim := Vector2(_hat_x.x * 1.15 + 0.08, _hat_z.x * 1.15 - 0.08) * lerpf(1.0, clampf(1.0 + rise * 0.1, 0.05, 1.0), _air)
+	var press := clampf(rise * 0.13, 0.0, 0.75) * _air
+	aim += Vector2(press, -press * 0.35)
+	var joint := _hat_tip
+	for i in _flops.size():
+		_flops[i][0] = _spring(_flops[i][0], clampf(maxf(aim.x, press), -0.8, 0.95), 75.0 + press * 300.0 + clampf(-rise, 0.0, 6.0) * 14.0 * _air, 4.5 + press * 12.0 + _air * 3.0, delta)
+		_flops[i][1] = _spring(_flops[i][1], clampf(aim.y, -0.8, 0.8), 75.0, 4.5, delta)
+		aim = Vector2(_flops[i][0].x, _flops[i][1].x)
+		joint.rotation = Vector3(aim.x, 0, aim.y)
+		joint = joint.get_node_or_null("Flop")
 	# The cape swings from the shoulders: out behind a run, up on a fall, close when backing off.
 	var stream := -0.08 + minf(_flow.z, 0.0) * 0.085 + push.z * 0.005 - _air * clampf(-rise * 0.09, -0.1, 0.6)
 	_cape_x = _spring(_cape_x, clampf(stream, -1.15, -0.05), 60.0, 7.5, delta)
@@ -477,14 +523,14 @@ func _spring(state: Vector2, target: float, stiffness: float, damping: float, de
 	return state
 
 
-func _arm(side: float, colors: Dictionary, skin: Material) -> Node3D:
+func _arm(side: float, colors: Dictionary, skin: Material, paw: Material) -> Node3D:
 	var arm := _pivot(_body, Vector3(side * 0.17, 1.08, 0), Vector3(40, 0, side * 42))
 	_part(arm, _tube(0.09, 0.17, 0.36), Outfits.cloth(colors, -0.18, 0.07), Vector3(0, -0.18, 0))
 	_part(arm, _ball(0.075), skin, Vector3.ZERO)
 	_part(arm, _tube(0.045, 0.06, 0.46), skin, Vector3(0, -0.23, 0))
-	_part(arm, _ball(0.075), skin, Vector3(0, -0.47, 0))
+	_part(arm, _ball(0.075), paw, Vector3(0, -0.47, 0))
 	for finger in 3:
-		_part(arm, _ball(0.032), skin, Vector3((finger - 1) * 0.045, -0.53, -0.03), Vector3.ZERO, Vector3(1, 1.7, 1))
+		_part(arm, _ball(0.032), paw, Vector3((finger - 1) * 0.045, -0.53, -0.03), Vector3.ZERO, Vector3(1, 1.7, 1))
 	return arm
 
 
@@ -544,11 +590,4 @@ func _ball(radius: float) -> SphereMesh:
 	m.height = radius * 2.0
 	m.radial_segments = 14
 	m.rings = 8
-	return m
-
-
-func _plain(color: Color, roughness := 0.9) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = roughness
 	return m

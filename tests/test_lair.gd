@@ -19,9 +19,8 @@ func _initialize() -> void:
 	root.add_child(game)
 	await create_timer(0.4).timeout
 	me = game.local_player()
-	game.keeper._scattered = [6, 7, 8, 9, 10]  # all downstairs, so none gets picked up by chance
-	game.keeper._fill_room()
 	var lair: Lair = game.arena
+	_check("no coins lying about", _coins_out() == 0)
 	_check("the game starts in the lair, bare-handed and broke", game.in_lair and me.slots == ["", ""] and game.profile.coins == 0)
 	_check("standing on the hall floor (%.2f m)" % me.global_position.y, me.is_on_floor() and absf(me.global_position.y) < 0.1)
 
@@ -152,7 +151,7 @@ func _initialize() -> void:
 		await create_timer(0.3).timeout
 	_check("a perfect potion pays 10 coins (%d)" % (game.profile.coins - purse), game.profile.coins - purse == 10)
 
-	# Pots and loose coins
+	# Pots
 	var lair_now: Lair = game.arena
 	var before := get_nodes_in_group("pots").size()
 	me.jump_to(Vector3(6.0, 0, 7.2))
@@ -169,12 +168,6 @@ func _initialize() -> void:
 		game.keeper.smash(Vector3(99, 0, 0), 1.0)
 		paid += _coins_out() - n
 	_check("smashing thin air pays nothing", paid == 0)
-	var spot: Vector3 = lair_now.loose_coins[game.keeper._scattered[0]]
-	purse = game.profile.coins
-	if not game.keeper._taken.has(game.keeper._scattered[0]):
-		me.jump_to(spot + Vector3.UP * 0.05)
-		await create_timer(0.5).timeout
-	_check("a loose coin was picked up", game.keeper._taken.has(game.keeper._scattered[0]))
 	game.enter_lair()
 	await create_timer(0.2).timeout
 	me = game.local_player()
@@ -239,31 +232,46 @@ func _initialize() -> void:
 	_check("new clothes burn just as well", line.call() > 2.0)
 	me.set_process(true)
 
+	# On foot into the cave and out again
+	me.set_physics_process(false)
+	me.jump_to(Vector3(6, 0.05, -5))
+	await _walk(Lair.DOORSTEP)
+	_check("you can walk into the cave, up to the altar (%s)" % me.global_position.snapped(Vector3.ONE * 0.1), me.global_position.distance_to(Lair.DOORSTEP) < 0.6)
+	await _walk(Vector3(6, 0, -5))
+	_check("and out again", me.global_position.z > -5.6)
+	me.set_physics_process(true)
+
 	# Portals
-	me.jump_to(Vector3(-2.1, 0, -6.9))
+	me.jump_to(Lair.ALTAR)
+	await _use()
 	await create_timer(0.2).timeout
 	var slate := game.keeper.slate
-	_check("the friend portal leans you at the slate, as nobody is on it", slate.reading and game.in_lair and game.hud.is_busy())
+	_check("E on the altar leans you at the rune stone", slate.reading and game.in_lair and game.hud.is_busy())
 	slate.write("192.168 .1.20\n<b>")
 	_check("only an address sticks to it (%s)" % slate.address, slate.address == "192.168.1.20b")
 	slate.close()
 	await create_timer(0.5).timeout
 	_check("and you stand up again", not slate.reading and me.camera.current)
-	me.jump_to(Lair.BEACON + Vector3(0.3, 0, 1.2))
+	me.jump_to(Lair.BOWL + Vector3(0.3, 0, 1.0))
 	await _use()
-	_check("the signal fire calls a friend", game.is_hosting() and game.in_lair and lair_now.beacon_fire.visible and lair_now.beacon[0].visible)
+	_check("lighting the bowl calls friends", game.is_hosting() and game.in_lair and lair_now.altar_fire.visible)
 	await _use()
-	await _use()
-	_check("and picks where you will meet", game.is_hosting() and game.arena_choice == 2 and lair_now.beacon[2].visible and not lair_now.beacon[0].visible)
-	await _use()
-	_check("until you put it out", not game.is_hosting() and not lair_now.beacon_fire.visible)
+	_check("until you put it out", not game.is_hosting() and not lair_now.altar_fire.visible)
 	game.host()
-	me.jump_to(Vector3(6.3, 0, -4))
+	me.jump_to(Lair.WORLD_STONE + Vector3(0.3, 0, 1.0))
+	await _use()
+	_check("the stone turns the portal to Witchwood", game.arena_choice == 1 and lair_now.worlds[1].visible and not lair_now.worlds[0].visible)
+	await _use()
+	await _use()
+	_check("and round to where it began", game.arena_choice == 0 and lair_now.worlds[0].visible)
+	await _use()
+	me.jump_to(Vector3(0, 0, -4.8))
 	await create_timer(0.2).timeout
-	me.jump_to(Vector3(6.3, 0, -6.9))
+	me.jump_to(Vector3(0, 0, -6.9))
 	await create_timer(0.3).timeout
 	me = game.local_player()
-	_check("the right portal starts a duel in Witchwood", not game.in_lair and game._arena_shown == 1 and not game.is_hosting())
+	_check("the portal starts a duel in Witchwood", not game.in_lair and game._arena_shown == 1)
+	_check("your fire keeps burning while you are away", game.is_hosting())
 	_check("with your own wands, and one for the bot", me.slots == ["fire", "earth"] and game.opponent_of(1).slots[0] != "")
 	await create_timer(2.2).timeout
 	var bot := game.opponent_of(1)
@@ -290,7 +298,7 @@ func _initialize() -> void:
 	me.jump_to(game._gates[0].where + Vector3.UP * 0.1)
 	await create_timer(0.3).timeout
 	await create_timer(0.1).timeout
-	_check("a finished duel brings the pots back", get_nodes_in_group("pots").size() == game.arena.pots.size())
+	_check("a finished duel brings the pots back", get_nodes_in_group("pots").size() == game.arena.pots.size() + game.arena.pumpkins.size())
 	_check("the other one goes home", game.in_lair and game.local_player().slots == ["fire", "earth"] and game._arena_shown == Game.LAIR)
 	_check("the duel stays behind", game._gates.is_empty() and not game.match_over)
 	game.join("127.0.0.1")

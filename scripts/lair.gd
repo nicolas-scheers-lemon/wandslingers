@@ -1,6 +1,6 @@
 @tool
 class_name Lair
-extends Arena
+extends LairGrounds
 ## The wizard's lair, where the game starts: a hall with portals, a wand shop and your wand rack,
 ## and stairs down to a basement with training dummies. What happens there is in lair_keeper.gd.
 
@@ -14,22 +14,43 @@ const ROOM := Rect2(-3.0, 8.4, 16.0, 10.0)
 const ROOM_CEILING := 4.4
 const DOOR := Vector2(4.0, 6.0)  # from and to, along x
 const DOOR_TOP := 2.8
+const MIRROR := Vector3(8.6, 0, 9.6)  # where you stand to look in it
 ## The reading room, through the other doorway.
 const READING := Rect2(-12.4, 8.4, 9.0, 8.0)
 const READING_DOOR := Vector2(-8.4, -6.6)
 const DESK := Vector3(-7.9, 0, 13.6)
-## Inviting a friend: a fire that calls them, and a slate for addresses.
-const BEACON := Vector3(-4.2, 0, -6.7)
-const SLATE := Vector3(0, 1.62, -6.95)
+## The altar for friends: a bowl whose fire calls them, a rune stone for addresses, and a circle to arrive on.
+const ALTAR := Vector3(6.0, 0, -14.8)
+const BOWL := ALTAR + Vector3(1.8, 0, -0.2)
+const SLATE := ALTAR + Vector3(0, 1.62, -1.4)
+const DOORSTEP := ALTAR + Vector3(0, 0, 0.3)
+## The cave it stands in, through a hole in the far wall of the hall.
+const CAVE := Vector3(6.0, 0, -13.8)  # its middle
+const CAVE_SIZE := 4.7
+const HOLE := Vector2(5.0, 7.0)  # from and to, along x
+const HOLE_TOP := 2.9
+const ALTAR_COLOR := Color(0.25, 0.95, 0.85)
+## Beside the duel portal: E on this stone changes where it leads.
+const WORLD_STONE := Vector3(2.6, 0, -6.3)
 const RUN := 8.1  # length of the ramp along the ground
 
-## Where to stand, what it opens, and the name you see up close. The emblem on top is in _emblem.
+## Where to stand and what it opens. The emblem on top is in _emblem.
 const PORTALS: Array[Dictionary] = [
-	{"where": Vector3(-6.3, 0, -7.4), "turn": 0.0, "to": "duel 0", "name": "Moon Ring", "color": Color(0.55, 0.4, 1.0)},
-	{"where": Vector3(-2.1, 0, -7.4), "turn": 0.0, "to": "online", "name": "Play a friend", "color": Color(1.0, 0.6, 0.2)},
-	{"where": Vector3(2.1, 0, -7.4), "turn": 0.0, "to": "duel 2", "name": "High Moon", "color": Color(1.0, 0.36, 0.22)},
-	{"where": Vector3(6.3, 0, -7.4), "turn": 0.0, "to": "duel 1", "name": "Witchwood", "color": Color(0.3, 1.0, 0.55)},
-	{"where": Vector3(-9.4, CELLAR, CAULDRON.z), "turn": 90.0, "to": "training", "name": "Practice", "color": Color(0.3, 0.8, 1.0)},
+	{"where": Vector3(0, 0, -7.4), "turn": 0.0, "to": "duel"},
+	{"where": Vector3(2.4, CELLAR, 7.4), "turn": 180.0, "to": "training"},  # in sight of the stairs
+]
+## The colour of the duel portal for each arena.
+const WORLDS: Array[Color] = [Color(0.55, 0.4, 1.0), Color(0.3, 1.0, 0.55), Color(1.0, 0.36, 0.22)]
+const TRAINING_COLOR := Color(0.3, 0.8, 1.0)
+## Runes, as strokes between points on a small grid.
+const RUNES := [
+	[Vector4(0, -2, 0, 2), Vector4(0, 2, 1, 1), Vector4(0, 0.6, 1, -0.4)],
+	[Vector4(-1, -2, -1, 2), Vector4(1, -2, 1, 2), Vector4(-1, 0.8, 1, -0.8)],
+	[Vector4(0, -2, 0, 2), Vector4(0, 0, 1, 2), Vector4(0, 0, -1, 2)],
+	[Vector4(-1, -2, 1, 0), Vector4(1, 0, -1, 2), Vector4(1, -2, 1, 2)],
+	[Vector4(0, -2, 1, 0), Vector4(1, 0, 0, 2), Vector4(0, 2, -1, 0), Vector4(-1, 0, 0, -2)],
+	[Vector4(-1, -2, -1, 2), Vector4(-1, 2, 1, 0.6), Vector4(1, 0.6, -1, -0.4), Vector4(-1, -0.4, 1, -2)],
+	[Vector4(0, -2, 0, 2), Vector4(-1, 0.7, 1, -0.7)],
 ]
 
 var dummies: Array[Vector3] = [Vector3(-5, CELLAR, -5.5), Vector3(0, CELLAR, -5.5), Vector3(5, CELLAR, -5.5)]
@@ -38,21 +59,17 @@ var rack: Array[WandStand] = []
 var wardrobe: Array[OutfitStand] = []
 var mirror := SubViewport.new()  # what the mirror sees; the keeper turns it on when you are there
 var slates: Array[Label3D] = []  # where the shops chalk up your coins
-var beacon: Array[Node3D] = []  # what burns in the signal fire: one emblem for each arena
-var beacon_fire := Node3D.new()
+var worlds: Array[Node3D] = []  # the duel portal and its stone, once for each arena
+var altar_fire := Node3D.new()
+var altar_runes: StandardMaterial3D
+var altar_wheel := Node3D.new()  # the ring of runes on the floor
 var brew: Array  # the cauldron's liquid and light
 var pots: Array[Vector3] = [
 	Vector3(9.3, 0, 7.4), Vector3(8.4, 0, 7.5), Vector3(-9.3, 0, -7.3), Vector3(-8.4, 0, -7.5), Vector3(-9.4, 0, 6.8),
 	Vector3(4.2, 0, -7.5), Vector3(2.9, 0, 7.4), Vector3(6.5, 0, 7.5), Vector3(-5.6, 0, 7.4),
 	Vector3(9.3, CELLAR, -7.4), Vector3(8.4, CELLAR, -7.5), Vector3(-7.4, CELLAR, -7.4), Vector3(-2.5, CELLAR, -7.5),
-	Vector3(2.5, CELLAR, -7.5), Vector3(-4.0, CELLAR, 7.4), Vector3(-3.1, CELLAR, 7.5), Vector3(3.0, CELLAR, 7.5),
+	Vector3(2.5, CELLAR, -7.5), Vector3(-4.0, CELLAR, 7.4), Vector3(-3.1, CELLAR, 7.5), Vector3(5.6, CELLAR, 7.5),
 	Vector3(12.4, 0, 9.0), Vector3(11.6, 0, 8.9), Vector3(-2.4, 0, 9.0)]
-## A few of these have a coin each time.
-var loose_coins: Array[Vector3] = [
-	Vector3(-5.5, 0, 3.2), Vector3(6.4, 0, -5.4), Vector3(-1.2, 0, 6.3), Vector3(5.4, 0, 6.6), Vector3(-4.2, 0, -6.2),
-	Vector3(8.4, 0, -4.6), Vector3(8.8, CELLAR, 7.2), Vector3(-9.0, CELLAR, 1.0), Vector3(0.0, CELLAR, 5.6),
-	Vector3(6.6, CELLAR, -7.2), Vector3(-7.4, CELLAR, -4.2), Vector3(5.6, CELLAR, 0.4),
-	Vector3(11.0, 0, 15.8), Vector3(0.0, 0, 11.0)]
 
 var _brick: ShaderMaterial
 var _flags: ShaderMaterial
@@ -64,7 +81,13 @@ var _strays: Array[Node3D] = []  # books floating about
 func _init() -> void:
 	item_pairs = []
 	prize = ""
-	radius = 23.0
+	radius = 76.0
+	# The house, the way to the garden, the garden, the cave and its hole, the forest, and the roof
+	rooms = [AABB(Vector3(-13.0, CELLAR - 2.0, -8.4), Vector3(26.4, 5.2 - CELLAR + 2.0, 27.2)), AABB(Vector3(GATE.x, -1, -9.4), Vector3(GATE.y - GATE.x, 3.8, 1.4)),
+		AABB(Vector3(-20.5, -1, -26.6), Vector3(19.6, 200, 17.8)), AABB(Vector3(1.0, -1, -18.8), Vector3(10.0, 5.4, 9.8)), AABB(Vector3(HOLE.x - 0.3, -1, -9.8), Vector3(HOLE.y - HOLE.x + 0.6, 4, 1.8)),
+		AABB(Vector3(-20.5, -1, -29.0), Vector3(19.6, 200, 2.8)), AABB(Vector3(WOODS.position.x + 0.8, -1, WOODS.position.y + 0.8), Vector3(WOODS.size.x - 1.6, 200, WOODS.size.y - 1.6)),
+		AABB(Vector3(-11.0, 5.0, -9.3), Vector3(22.0, 200, 18.6))]
+	walkable = AABB(Vector3(-23, CELLAR - 0.5, -8.4), Vector3(46, 5.5 - CELLAR, 31.4))  # the dummies stay in
 	floor_y = CELLAR
 	spawns = [Vector3(0, 0, 2.6)]
 	test_stands = []
@@ -73,6 +96,9 @@ func _init() -> void:
 
 
 func _process(delta: float) -> void:
+	_breathe(delta)
+	if altar_fire.visible:
+		altar_wheel.rotate_y(delta * 0.35)
 	for mage in _staff:
 		mage.animate(delta, Vector3.ZERO, false, false)
 	for i in _strays.size():
@@ -86,25 +112,17 @@ func _build(root: Node3D) -> void:
 	_boards = _blocks(Color(0.42, 0.27, 0.19), Color(0.14, 0.08, 0.07), Vector2(3.2, 0.42))
 	_rooms(root)
 	_stairs(root)
-	for portal in PORTALS:
-		_portal(root, portal)
+	_ways_out(root)
 	_shop(root)
 	_rack(root)
-	_signal_fire(root)
+	_cave(root)
+	_altar(root)
 	_furniture(root)
 	brew = _cauldron(root, CAULDRON)
 	_basement(root)
 	_tailor(root)
 	_reading_room(root)
-
-
-func _blocks(color: Color, gap: Color, size: Vector2) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = preload("res://shaders/blocks.gdshader")
-	m.set_shader_parameter("color", color)
-	m.set_shader_parameter("gap", gap)
-	m.set_shader_parameter("size", size)
-	return m
+	_grounds(root, _brick)
 
 
 func _rooms(root: Node3D) -> void:
@@ -113,7 +131,6 @@ func _rooms(root: Node3D) -> void:
 	var tall := CEILING - CELLAR + 0.8
 	for side: float in [1.0, -1.0]:
 		_solid_box(root, Vector3(0.4, tall, HALF.y * 2.0 + 0.8), _brick, Vector3((HALF.x + 0.2) * side, middle, 0))
-	_solid_box(root, Vector3(HALF.x * 2.0, tall, 0.4), _brick, Vector3(0, middle, -HALF.y - 0.2))
 	# The back wall, in pieces round the two doorways.
 	var bottom := middle - tall / 2.0
 	var top := middle + tall / 2.0
@@ -123,6 +140,10 @@ func _rooms(root: Node3D) -> void:
 		pieces.append([door.x, door.y, DOOR_TOP, top])
 	for piece: Array in pieces:
 		_solid_box(root, Vector3(piece[1] - piece[0], piece[3] - piece[2], 0.4), _brick, Vector3((piece[0] + piece[1]) / 2.0, (piece[2] + piece[3]) / 2.0, HALF.y + 0.2))
+	# The far wall, round the garden door and the hole to the cave.
+	for piece: Array in [[-HALF.x, GATE.x, bottom, top], [GATE.y, HOLE.x, bottom, top], [HOLE.y, HALF.x, bottom, top],
+			[GATE.x, GATE.y, bottom, -0.3], [GATE.x, GATE.y, GATE_TOP, top], [HOLE.x, HOLE.y, bottom, -0.3], [HOLE.x, HOLE.y, HOLE_TOP, top]]:
+		_solid_box(root, Vector3(piece[1] - piece[0], piece[3] - piece[2], 0.4), _brick, Vector3((piece[0] + piece[1]) / 2.0, (piece[2] + piece[3]) / 2.0, -HALF.y - 0.2))
 	_solid_box(root, Vector3(HALF.x * 2.0, 0.4, HALF.y * 2.0), _boards, Vector3(0, CEILING + 0.2, 0))
 	_solid_box(root, Vector3(HALF.x * 2.0, 0.4, HALF.y * 2.0), _flags, Vector3(0, CELLAR - 0.2, 0))
 	# The hall floor, in three pieces round the stairwell.
@@ -194,27 +215,145 @@ func _slate(root: Node3D, where: Vector3, turn: float) -> void:
 	slates.append(sum)
 
 
-## An iron basket beside the portal to your friends. Lit, it calls one; the emblem says where you will meet.
-func _signal_fire(root: Node3D) -> void:
-	var iron := _material(Color(0.12, 0.11, 0.14))
-	for i in 3:
-		_add(root, _cone(0.03, 0.03, 1.0), iron, BEACON + Vector3(sin(i * TAU / 3) * 0.17, 0.45, cos(i * TAU / 3) * 0.17), Vector3(cos(i * TAU / 3) * 14, 0, -sin(i * TAU / 3) * 14))
-	_add(root, _cone(0.42, 0.24, 0.32, 8), iron, BEACON + Vector3.UP * 0.98)
-	for i in 4:
-		_add(root, _cone(0.05, 0.05, 0.55), _dark_wood, BEACON + Vector3.UP * 1.14, Vector3(72, i * 45, 0))
-	_collider(root, _tube_shape(0.35, 1.2), BEACON + Vector3.UP * 0.6)
-	beacon_fire.position = BEACON
-	root.add_child(beacon_fire)
-	for i in 5:
-		_flame(beacon_fire, Vector3(sin(i * 2.5) * 0.2, 1.3 + 0.1 * (i % 3), cos(i * 2.5) * 0.2), 2.4)
-	_glow_light(beacon_fire, Vector3(0, 1.9, 0.6), Color(1.0, 0.55, 0.2), 5.0, 9.0)
-	for i in 3:
-		var sign_ := Node3D.new()
-		sign_.position = Vector3(0, 2.3, 0)
-		beacon_fire.add_child(sign_)
-		_emblem(sign_, "duel %d" % i)
-		beacon.append(sign_)
-	beacon_fire.hide()
+## The portal to a duel looks different for each arena, so it is here three times with one showing.
+func _ways_out(root: Node3D) -> void:
+	_portal(root, PORTALS[1].merged({"color": TRAINING_COLOR}))
+	_add(root, _cone(0.24, 0.4, 0.9, 6), _stone, WORLD_STONE + Vector3.UP * 0.45, Vector3(0, 15, 0))
+	_add(root, _cone(0.42, 0.3, 0.16, 6), _stone, WORLD_STONE + Vector3.UP * 0.95, Vector3(0, 15, 0))
+	_collider(root, _tube_shape(0.38, 1.1), WORLD_STONE + Vector3.UP * 0.55)
+	for i in WORLDS.size():
+		var world := Node3D.new()
+		world.visible = i == 0
+		root.add_child(world)
+		worlds.append(world)
+		_portal(world, {"where": PORTALS[0].where, "turn": 0.0, "to": "duel %d" % i, "color": WORLDS[i]})
+		var small := Node3D.new()
+		small.position = WORLD_STONE + Vector3.UP * 1.45
+		small.scale = Vector3.ONE * 0.62
+		world.add_child(small)
+		_emblem(small, "duel %d" % i)
+		_add(world, _cone(0.33, 0.33, 0.04, 6), _material(WORLDS[i], 1.4), WORLD_STONE + Vector3.UP * 1.03, Vector3(0, 15, 0))
+		_glow_light(world, WORLD_STONE + Vector3(0, 1.6, 0.3), WORLDS[i], 1.2, 2.5)
+
+
+func show_world(index: int) -> void:
+	for i in worlds.size():
+		worlds[i].visible = i == index
+
+
+static func portal_color(to: String, world: int) -> Color:
+	return WORLDS[world] if to == "duel" else TRAINING_COLOR
+
+
+## Where somebody broke through the wall: bare rock, dripstone and crystals.
+func _cave(root: Node3D) -> void:
+	var rocks := RandomNumberGenerator.new()
+	rocks.seed = 11
+	var shades: Array[Material] = []
+	for tint: float in [0.8, 1.0, 1.2]:
+		shades.append(_material(Color(0.2 * tint, 0.19 * tint, 0.25 * tint)))
+	var box := BoxMesh.new()
+	_solid_box(root, Vector3(12.0, 0.3, 12.6), shades[0], Vector3(CAVE.x, -0.16, -HALF.y - 6.3))
+	_solid_box(root, Vector3(12.0, 0.4, 12.2), shades[0], Vector3(CAVE.x, 4.9, -HALF.y - 6.5))
+	# Walls of leaning slabs, with a gap where you come in
+	var count := 20
+	for i in count:
+		var angle := TAU * i / count  # 0 is towards the hall
+		if absf(wrapf(angle, -PI, PI)) < 0.5:
+			continue
+		var out := _on_circle(angle, 1.0)
+		_solid_box(root, Vector3(2.0, 5.6, 1.2), shades[i % 3], CAVE + out * (CAVE_SIZE + 0.5 + rocks.randf_range(-0.15, 0.25)) + Vector3.UP * 2.3, Vector3(rocks.randf_range(-3, 5), rad_to_deg(angle) + rocks.randf_range(-9, 9), rocks.randf_range(-7, 7)))
+		for k in 3:  # rubble along the foot, thinner higher up
+			var where := CAVE + _on_circle(angle + rocks.randf_range(-0.14, 0.14), CAVE_SIZE - 0.05 + 0.1 * k) + Vector3.UP * k * rocks.randf_range(1.0, 1.7)
+			_add(root, box, shades[(i + k + 1) % 3], where, Vector3(rocks.randf_range(0, 90), rocks.randf_range(0, 90), rocks.randf_range(0, 90)), Vector3.ONE * rocks.randf_range(0.5, 1.0) * (1.0 - 0.12 * k))
+	# The broken edge of the wall
+	for spot: Array in [[HOLE.x - 0.05, 0.2, 0.75], [HOLE.x + 0.02, 0.85, 0.6], [HOLE.x - 0.05, 1.5, 0.7], [HOLE.x + 0.08, 2.2, 0.65], [HOLE.x + 0.4, 2.8, 0.7],
+			[CAVE.x, 3.0, 0.62], [HOLE.y - 0.4, 2.85, 0.66], [HOLE.y - 0.02, 2.2, 0.7], [HOLE.y + 0.05, 1.5, 0.6], [HOLE.y - 0.02, 0.85, 0.7], [HOLE.y + 0.05, 0.2, 0.72]]:
+		_add(root, box, _stone if rocks.randf() < 0.5 else shades[2], Vector3(spot[0], spot[1], -HALF.y - 0.15), Vector3(rocks.randf_range(-15, 15), rocks.randf_range(-20, 20), rocks.randf_range(0, 90)), Vector3(spot[2] * 0.8, spot[2] * 0.8, 0.9))
+	_glow_light(root, Vector3(CAVE.x, 1.7, -HALF.y - 1.3), Color(0.3, 0.8, 0.9), 3.0, 5.0)  # what you see from the hall
+	# Dripstone
+	for i in 16:
+		var where := CAVE + _on_circle(rocks.randf() * TAU, rocks.randf_range(0.6, CAVE_SIZE - 0.3))
+		var long := rocks.randf_range(0.5, 1.5)
+		_add(root, _cone(rocks.randf_range(0.14, 0.3), 0.01, long, 6), shades[i % 3], where + Vector3.UP * (4.75 - long / 2.0))
+	# Crystals
+	for bunch: Array in [[2.0, 4.0, Color(0.3, 0.75, 1.0)], [-2.2, 4.0, Color(0.6, 0.4, 1.0)], [-0.75, 4.1, Color(0.25, 0.95, 0.85)]]:
+		var glass := _material(bunch[2], 1.1)
+		var foot := CAVE + _on_circle(bunch[0], bunch[1])
+		for i in 5:
+			var tall := rocks.randf_range(0.5, 1.2)
+			_add(root, _cone(0.0, 0.13, tall, 5), glass, foot + Vector3(rocks.randf_range(-0.35, 0.35), tall * 0.4, rocks.randf_range(-0.35, 0.35)), Vector3(rocks.randf_range(-28, 28), rocks.randf_range(0, 90), rocks.randf_range(-28, 28)))
+		_glow_light(root, foot + Vector3.UP * 0.9 + (CAVE - foot).normalized() * 0.7, bunch[2], 2.0, 5.5)
+
+
+## Old stones round a circle of runes, asleep until you light the bowl. The middle stone is friend_slate.gd.
+func _altar(root: Node3D) -> void:
+	altar_runes = _material(ALTAR_COLOR, 1.0)
+	var top := Node3D.new()
+	top.position = ALTAR
+	root.add_child(top)
+	_add(top, _cone(1.95, 2.05, 0.08, 14), _stone, Vector3(0, 0.01, 0))
+	altar_wheel.position.y = 0.06
+	top.add_child(altar_wheel)
+	for size: float in [1.8, 1.2]:
+		var ring := TorusMesh.new()
+		ring.outer_radius = size
+		ring.inner_radius = size - 0.05
+		_add(altar_wheel, ring, altar_runes, Vector3.ZERO, Vector3.ZERO, Vector3(1, 0.4, 1))
+	for i in 12:
+		var angle := TAU * i / 12.0
+		_rune(altar_wheel, _on_circle(angle, 1.48), Vector3(-90, rad_to_deg(angle), 0), i, 0.1)
+	# Standing stones, none of them quite straight
+	for stone: Array in [[Vector3(-1.35, 0, -1.35), 2.7, 14.0, 4.0], [Vector3(-1.95, 0, -0.3), 1.8, 62.0, -5.0], [Vector3(1.3, 0, -1.45), 2.3, -12.0, -4.0]]:
+		var slab := Node3D.new()
+		slab.position = stone[0]
+		slab.rotation_degrees = Vector3(0, stone[2], stone[3])
+		top.add_child(slab)
+		var tall: float = stone[1]
+		_solid_box(slab, Vector3(0.62, tall, 0.34), _stone, Vector3(0, tall / 2.0, 0))
+		_add(slab, BoxMesh.new(), _stone, Vector3(0.05, tall, 0), Vector3(0, 0, 24), Vector3(0.5, 0.3, 0.32))
+		for k in int(tall / 0.55):
+			_rune(slab, Vector3(0, 0.42 + k * 0.52, 0.185), Vector3.ZERO, k * 2 + int(tall * 10.0), 0.1)
+	# The bowl
+	var bowl := BOWL - ALTAR
+	_add(top, _cone(0.2, 0.34, 0.85, 6), _stone, bowl + Vector3.UP * 0.42)
+	_add(top, _cone(0.48, 0.2, 0.3, 8), _stone, bowl + Vector3.UP * 0.98)
+	_add(top, _cone(0.4, 0.4, 0.02, 8), _material(Color(0.03, 0.05, 0.06)), bowl + Vector3.UP * 1.13)
+	_collider(top, _tube_shape(0.4, 1.2), bowl + Vector3.UP * 0.6)
+	for turn: float in [-35.0, 35.0]:
+		var side := Vector3(0, 0, 0.3).rotated(Vector3.UP, deg_to_rad(turn))
+		_rune(top, bowl + Vector3.UP * 0.45 + side, Vector3(-9, turn, 0), 3 if turn > 0.0 else 5, 0.08)
+	# Two hats over the way in: this is for friends
+	var emblem := Node3D.new()
+	emblem.position = Vector3((HOLE.x + HOLE.y) / 2.0, 3.75, -HALF.y + 0.3)
+	root.add_child(emblem)
+	_emblem(emblem, "online")
+	altar_fire.position = ALTAR
+	root.add_child(altar_fire)
+	var flame := _material(ALTAR_COLOR.lightened(0.25), 3.0)
+	for i in 6:
+		_add(altar_fire, _blob(), flame, bowl + Vector3(sin(i * 2.5) * 0.19, 1.28 + 0.16 * (i % 3), cos(i * 2.5) * 0.19), Vector3.ZERO, Vector3(0.2, 0.5, 0.2) * (1.15 - 0.18 * (i % 3)))
+	_glow_light(altar_fire, bowl + Vector3(0, 1.9, 0.6), ALTAR_COLOR, 4.0, 8.0)
+	_glow_light(altar_fire, Vector3(0, 0.8, 0), ALTAR_COLOR, 2.4, 5.0)
+	light_altar(false)
+
+
+func light_altar(lit: bool) -> void:
+	altar_fire.visible = lit
+	altar_runes.emission_energy_multiplier = 2.2 if lit else 0.25
+	altar_runes.albedo_color = ALTAR_COLOR if lit else ALTAR_COLOR.darkened(0.65)
+
+
+func _rune(parent: Node3D, where: Vector3, degrees: Vector3, which: int, size: float) -> void:
+	var sign_ := Node3D.new()
+	sign_.position = where
+	sign_.rotation_degrees = degrees
+	parent.add_child(sign_)
+	for stroke: Vector4 in RUNES[which % RUNES.size()]:
+		var from := Vector2(stroke.x, stroke.y) * size
+		var to := Vector2(stroke.z, stroke.w) * size
+		var middle := (from + to) / 2.0
+		_add(sign_, BoxMesh.new(), altar_runes, Vector3(middle.x, middle.y, 0), Vector3(0, 0, rad_to_deg((to - from).angle())), Vector3(from.distance_to(to) + 0.03, 0.035, 0.03))
 
 
 ## Wands you own but are not carrying.
@@ -270,7 +409,7 @@ func _tailor(root: Node3D) -> void:
 		_add(root, _cone(0.02, 0.02, 0.6), _dark_wood, spot + Vector3.UP * 0.5)
 		_add(root, _blob(), _material(Color(1.0, 0.75, 0.5), 2.5), spot, Vector3.ZERO, Vector3.ONE * 0.45)
 		_glow_light(root, spot, Color(1.0, 0.78, 0.58), 3.2, 9.0)
-	_mirror(root, Vector3(8.6, 1.5, ROOM.position.y))
+	_mirror(root, Vector3(MIRROR.x, 1.5, ROOM.position.y))
 
 
 func _show(root: Node3D, kind: String, i: int, where: Vector3, turn: float) -> void:
@@ -351,8 +490,15 @@ func _furniture(root: Node3D) -> void:
 		for level in 4:
 			for i in 9:
 				_book(root, Vector3(x - 0.96 + i * 0.24, 0.42 + level * 0.7, 7.38), _rng.randf_range(0.4, 0.55), 0.0)
+	# Over the garden door, a flower in a pot; and the sill between the boards and the grass
+	_add(root, _cone(0.24, 0.16, 0.3, 8), _material(Color(0.62, 0.34, 0.22)), Vector3((GATE.x + GATE.y) / 2.0, 3.25, -7.8))
+	_add(root, _cone(0.03, 0.03, 0.4), _material(Color(0.25, 0.6, 0.3)), Vector3((GATE.x + GATE.y) / 2.0, 3.55, -7.8))
+	for i in 5:
+		_add(root, _blob(), _material(Color(0.7, 0.75, 1.0), 1.2), Vector3((GATE.x + GATE.y) / 2.0 + sin(TAU * i / 5.0) * 0.17, 3.85 + cos(TAU * i / 5.0) * 0.17, -7.75), Vector3.ZERO, Vector3(0.2, 0.2, 0.1))
+	_add(root, _blob(), _material(Color(1.0, 0.85, 0.4), 1.6), Vector3((GATE.x + GATE.y) / 2.0, 3.85, -7.7), Vector3.ZERO, Vector3.ONE * 0.16)
+	_solid_box(root, Vector3(GATE.y - GATE.x, 0.3, 0.5), _dark_wood, Vector3((GATE.x + GATE.y) / 2.0, -0.15, -8.2))
 	# Windows on a purple night
-	for x: float in [-4.2, 4.2]:
+	for x: float in [-8.4, -2.7]:
 		_add(root, BoxMesh.new(), _dark_wood, Vector3(x, 3.4, -7.97), Vector3.ZERO, Vector3(1.0, 1.7, 0.1))
 		_add(root, BoxMesh.new(), _material(Color(0.3, 0.26, 0.75), 0.9), Vector3(x, 3.4, -7.93), Vector3.ZERO, Vector3(0.8, 1.5, 0.1))
 		_add(root, BoxMesh.new(), _dark_wood, Vector3(x, 3.4, -7.89), Vector3.ZERO, Vector3(0.07, 1.5, 0.1))

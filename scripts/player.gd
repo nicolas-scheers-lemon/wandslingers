@@ -7,12 +7,13 @@ const JUMP := 6.5
 ## Timers the server counts down and copies to everyone.
 const TIMERS: Array[String] = ["slow_time", "haste_time", "armor_time", "rune_time", "whirl_time", "cloak_time", "small_time"]
 const GRAVITY := 16.0
+const EYES := Vector3(0, 1.7, 0)  # where the camera turns
 const MOUSE_SENSITIVITY := 0.0025
 const TAP_LENGTH := 12.0
 ## With a spell loaded, a press shorter than this fires it however far the mouse moved.
 const CLICK_MSEC := 200
 const GRAB_RANGE := 1.3  # empty hands take a wand just by walking over it
-const BOT_REACH := 8.0  # how far a bot walks for an item
+const BOT_REACH := 10.0  # how far a bot walks for an item
 const SWAP_RANGE := 2.2  # with a wand in hand you press a key instead
 
 var game: Game
@@ -36,9 +37,16 @@ var whirl_time := 0.0  # whirlwind: leaps, floats down and shoves mages away
 var _landing: MeshInstance3D
 var _lost_for := 0.0  # how long the mage at this machine has not been able to see this one
 var cloak_time := 0.0  # shade cloak: unseen
+var down := false  # out of this round
 var small_time := 0.0  # shrunk by a mushroom: harder to hit
 var item := ""  # what the free hand holds; see items.gd
 var item_left := 0
+var tome_open := false
+var tome_read := 0  # pages done
+var tome_rune := ""  # the one to draw now
+var tome_skill := 0.0  # how well the pages were drawn, added up; server only
+var _tome: TomeRune
+var _hops_asked := 0  # jumps off thin air the server has not counted yet
 ## The two wands you carry. "" is an empty slot; with that in hand you cast Magic Bolt.
 var slots: Array[String] = ["", ""]
 var slot := 0
@@ -133,8 +141,46 @@ func reset_to(where: Vector3, yaw: float) -> void:
 	cancel_stroke()
 	equip([])
 	hold_item("", 0)
+	_stand()
 	_pass_mages()
 	model.rotation = Vector3.ZERO
+
+
+func can_act() -> bool:
+	return game.round_active and not down
+
+
+## Out of the round: others walk and shoot over you, and you watch them until the next one.
+func fall() -> void:
+	down = true
+	cancel_stroke()
+	loaded = ""
+	show_loaded("")
+	collision_layer = 0
+	create_tween().tween_property(model, "rotation:x", PI / 2, 0.5)
+
+
+## Once the duel is over.
+func get_up() -> void:
+	if down:
+		_stand()
+		create_tween().tween_property(model, "rotation:x", 0.0, 0.4)
+
+
+func _stand() -> void:
+	down = false
+	collision_layer = 2
+	pivot.transform = Transform3D(Basis(Vector3.RIGHT, pivot.rotation.x), EYES)
+
+
+## Your eyes follow whoever is nearest and still standing; the mouse turns them.
+func _watch(delta: float) -> void:
+	var best: Player = null
+	for other: Player in game.players.values():
+		if not other.down and (best == null or other.global_position.distance_to(global_position) < best.global_position.distance_to(global_position)):
+			best = other
+	if best and game.round_active:
+		pivot.global_position = pivot.global_position.lerp(best.global_position + EYES, minf(1.0, delta * 5.0))
 
 
 func hand_position() -> Vector3:
@@ -192,6 +238,8 @@ func _process(delta: float) -> void:
 	$Shield.visible = shield > 0.0 and not hidden
 	_auras.show_for(armor_time > 0.0 and not hidden, whirl_time > 0.0 and not hidden, rune_time > 0.0 and not hidden)
 	_show_lights(delta, hidden)
+	if _tome:
+		_tome.show_state(delta, tome_open and not hidden and not down, tome_read, tome_rune)
 	model.animate(delta, basis.inverse() * _motion, is_airborne(), drawing or model.charged)
 	if is_local:
 		game.sounds.set_drawing(drawing)
@@ -205,7 +253,7 @@ func _show_lights(delta: float, hidden: bool) -> void:
 
 
 func _look_for_others(delta: float) -> void:
-	var foggy := game.round_active and not game.in_lair
+	var foggy := can_act() and not game.in_lair
 	for other: Player in game.players.values():
 		if other != self:
 			other._lost_for = other._lost_for + delta if foggy and not can_see(other) else 0.0
@@ -225,26 +273,29 @@ func can_see(other: Player) -> bool:
 
 func _physics_process(delta: float) -> void:
 	if is_local:
+		if down:
+			_watch(delta)
 		_look_for_others(delta)
 		_show_landing_spot()
 	if _pass_through > 0:
 		_pass_through -= 1
 		if _pass_through == 0:
 			collision_mask = 3
-	if is_bot:
-		if multiplayer.is_server():
-			_bot_think(delta)
+	if is_bot and multiplayer.is_server():
+		_bot_think(delta)
+		for id: int in game.listeners():
+			_sync_pose.rpc_id(id, global_position, rotation.y)
 	elif is_local:
 		var input := Vector2.ZERO
-		if (game.round_active or game.match_over) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not game.keeper.is_reading():
+		if (can_act() or game.match_over and not down) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not game.keeper.is_reading():
 			input = Input.get_vector("left", "right", "forward", "back")
 			if Input.is_action_just_pressed("jump"):
 				jump()
 		_move(basis * Vector3(input.x, 0, input.y), delta)
 		_reach_for_wand()
 		_reach_for_item()
-		if not game.in_lair:
-			_sync_pose.rpc(global_position, rotation.y)
+		for id: int in game.listeners():
+			_sync_pose.rpc_id(id, global_position, rotation.y)
 	else:
 		if global_position.distance_to(_net_position) > 4.0:
 			global_position = _net_position
@@ -258,7 +309,7 @@ func _physics_process(delta: float) -> void:
 
 ## An empty slot fills as you walk past; with two wands you press a key, so you never lose one by accident.
 func _reach_for_wand() -> void:
-	if not game.round_active or Time.get_ticks_msec() < _next_grab:
+	if not can_act() or Time.get_ticks_msec() < _next_grab:
 		return
 	var stand := game.stand_near(global_position, SWAP_RANGE)
 	if stand < 0:
@@ -275,7 +326,7 @@ func _reach_for_wand() -> void:
 
 ## Walk over an item with a free hand to take it, or press the key to trade.
 func _reach_for_item() -> void:
-	if not game.round_active or Time.get_ticks_msec() < _next_item:
+	if not can_act() or Time.get_ticks_msec() < _next_item:
 		return
 	var spot := game.items.nearest(global_position, SWAP_RANGE)
 	if spot < 0:
@@ -288,18 +339,38 @@ func _reach_for_item() -> void:
 
 ## Called on every machine when the server changes what is in the free hand.
 func hold_item(new_item: String, left: int) -> void:
+	_hops_asked = maxi(0, _hops_asked - 1) if new_item == "boots" and item == "boots" and left == item_left - 1 else 0
 	item = new_item
 	item_left = left
 	model.set_item(item, left)
+	tome_skill = 0.0
+	read_tome(false, 0, "")
 
 
 ## No use drinking when nothing is missing.
 func can_use_item() -> bool:
-	return item != "" and not (item == "potion" and health >= 100.0) and not (item == "moonwater" and mana >= 99.0)
+	return item != "" and item != "boots" and not (item == "potion" and health >= 100.0) and not (item == "moonwater" and mana >= 99.0)
+
+
+func read_tome(open: bool, read: int, rune: String) -> void:
+	tome_open = open
+	tome_read = read
+	tome_rune = rune
+	if item == "tome":
+		model.open_tome(open)
+		if _tome == null:
+			_tome = TomeRune.new()
+			_tome.position = Vector3(-1.2, 1.75, -0.35)
+			add_child(_tome)
+
+
+## All its runes are drawn: the next click opens the black hole.
+func tome_ready() -> bool:
+	return item == "tome" and tome_open and tome_read >= ItemRules.PAGES
 
 
 func use_item(target: Vector3) -> void:
-	if item == "" or not game.round_active or drawing:
+	if item == "" or not can_act() or drawing:
 		return
 	if can_use_item():
 		game.items.request_use.rpc_id(1, target)
@@ -352,6 +423,13 @@ func _move(direction: Vector3, delta: float) -> void:
 func jump() -> void:
 	if is_on_floor():
 		velocity.y = Spells.DATA.whirlwind.jump if whirl_time > 0.0 else JUMP
+	elif item == "boots" and item_left > _hops_asked:
+		velocity.y = maxf(velocity.y, Items.DATA.boots.jump)
+		if is_bot:
+			game.items.server_hop(peer_id)
+		else:
+			_hops_asked += 1
+			game.items.request_hop.rpc_id(1)
 
 
 ## Shoved by a hit, a quake or a whirlwind. Runs on the machine that moves this mage.
@@ -382,8 +460,8 @@ func _pass_mages() -> void:
 
 
 func _keep_in_arena() -> void:
-	var flat := Vector2(global_position.x, global_position.z).limit_length(game.arena.radius)
-	global_position = Vector3(flat.x, maxf(global_position.y, game.arena.floor_y), flat.y)
+	var here := game.arena.confine(global_position)
+	global_position = Vector3(here.x, clampf(here.y, game.arena.floor_y, 60.0), here.z)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -412,7 +490,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			if event.pressed:
 				game.set_mouse_captured(true)
-		elif event.pressed and game.round_active:
+		elif event.pressed and can_act():
 			drawing = true
 			stroke = PackedVector2Array([Vector2.ZERO])
 			pressed_at = Time.get_ticks_msec()
@@ -430,7 +508,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _look(motion: Vector2) -> void:
-	rotate_y(-motion.x * MOUSE_SENSITIVITY)
+	if down:
+		pivot.rotation.y -= motion.x * MOUSE_SENSITIVITY
+	else:
+		rotate_y(-motion.x * MOUSE_SENSITIVITY)
 	pivot.rotation.x = clampf(pivot.rotation.x - motion.y * MOUSE_SENSITIVITY, -1.1, 0.7)
 
 
@@ -446,6 +527,10 @@ func finish_stroke() -> void:
 	cancel_stroke()
 	var length := GestureRecognizer.stroke_length(drawn)
 	var quick := Time.get_ticks_msec() - pressed_at < CLICK_MSEC
+	if tome_ready() and (quick or length < GestureRecognizer.MIN_LENGTH):
+		use_item(aim_point())
+		_look(drawn[drawn.size() - 1] - drawn[0])
+		return
 	# Anything too quick or too small to be a shape is a click when a spell is waiting.
 	if loaded != "" and (quick or length < GestureRecognizer.MIN_LENGTH):
 		fire_at(aim_point())
@@ -454,6 +539,15 @@ func finish_stroke() -> void:
 		return
 	if length < TAP_LENGTH:
 		slap()
+		return
+	if item == "tome" and tome_open and not tome_ready():
+		var rune := Cauldron.judge(drawn, tome_rune)
+		if rune.spell == "" and quick:
+			slap()
+			_look(drawn[drawn.size() - 1] - drawn[0])
+			return
+		game.hud.show_result(drawn, rune)
+		game.items.request_rune.rpc_id(1, maxf(rune.accuracy, 0.01) if rune.spell != "" else 0.0)
 		return
 	if game.in_lair and game.keeper.cauldron.in_reach(self):
 		# Chores first: here your drawings go into the potion.
@@ -478,7 +572,7 @@ func finish_stroke() -> void:
 
 ## A click with nothing ready is a slap round the ears.
 func slap() -> void:
-	if game.round_active:
+	if can_act():
 		game.request_slap.rpc_id(1)
 
 
@@ -491,13 +585,11 @@ func fire_at(target: Vector3) -> void:
 
 
 func _request(spell: String, target: Vector3, accuracy: float) -> bool:
-	if not game.round_active:
+	if not can_act():
 		return false
 	if mana < Spells.DATA[spell].mana:
 		_lights.refuse()
 		game.sounds.play("fizzle", -8.0)
-		return false
-	if Spells.DATA[spell].has("lift") and is_airborne():
 		return false
 	game.request_cast.rpc_id(1, spell, target, accuracy)
 	return true
@@ -525,6 +617,12 @@ func _ray(from: Vector3, to: Vector3, mask := 1) -> Dictionary:
 
 ## Blink takes you where you look: onto the ground, a roof, or the ledge above a wall.
 func blink_target(reach: float) -> Vector3:
+	var spot := _blink_spot(reach)
+	var allowed := game.arena.confine(spot)
+	return spot if allowed.is_equal_approx(spot) else _ground_under(allowed)
+
+
+func _blink_spot(reach: float) -> Vector3:
 	var hit := _aim_ray(1)
 	var spot: Vector3 = hit.get("position", hit.end)
 	var away := spot - global_position
@@ -609,7 +707,7 @@ func _bot_think(delta: float) -> void:
 		home = post
 		_go_home(delta)
 		return
-	if enemy == null or not game.round_active:
+	if enemy == null or not can_act():
 		_move(Vector3.ZERO, delta)
 		return
 	if enemy.cloak_time <= 0.0:
@@ -643,6 +741,10 @@ func _bot_think(delta: float) -> void:
 		_bot_turn = randf_range(0.7, 1.8)
 		var approach := clampf((to_enemy.length() - 11.0) / 6.0, -1.0, 1.0)
 		_bot_move = basis * Vector3([-1.0, 1.0].pick_random(), 0, -approach).normalized() * 0.7
+		if item == "boots" and randf() < 0.4:
+			jump()
+	if item == "boots" and not is_on_floor() and velocity.y < 0.5 and randf() < 0.04:
+		jump()  # and perhaps once more from the top
 	_move(_bot_move, delta)
 	_bot_slap -= delta
 	if _bot_slap <= 0.0 and sees and to_enemy.length() < Game.SLAP.reach:
@@ -690,6 +792,12 @@ func _bot_use_item(away: float, sees: bool) -> bool:
 		"lasso": good = sees and away > 5.0 and away < 18.0
 		"bomb", "moonstone": good = sees and away > 4.0 and away < 18.0 and randf() < 0.5
 		"pistol": good = sees and randf() < 0.75
+		"tome":  # reads it a page at a time, and now and then gets one wrong
+			if tome_open and not tome_ready():
+				_bot_cast = randf_range(1.3, 2.2)
+				game.items.server_rune(peer_id, 0.5 if randf() < 0.75 else 0.0)
+				return true
+			good = sees or not tome_open
 	if not good or not can_use_item():
 		return false
 	_bot_cast = randf_range(0.6, 1.1) if item == "pistol" else randf_range(1.2, 2.0)

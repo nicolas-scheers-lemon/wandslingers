@@ -43,6 +43,9 @@ const DATA := {
 }
 
 
+const FLOPS := 4  # joints in the tip of a pointy hat
+
+
 static func of_kind(kind: String) -> Array:
 	return DATA.keys().filter(func(id: String) -> bool: return DATA[id].kind == kind)
 
@@ -53,6 +56,9 @@ static func clean(outfit: Variant) -> Dictionary:
 	for kind in KINDS:
 		var id: Variant = outfit.get(kind, "") if outfit is Dictionary else ""
 		out[kind] = id if id is String and DATA.has(id) and DATA[id].kind == kind else ""
+	# Which animal you are goes along with your clothes. "" is the one your place in the game comes with.
+	var animal: Variant = outfit.get("animal", "") if outfit is Dictionary else ""
+	out.animal = animal if animal is String and animal in Animals.KINDS else ""
 	return out
 
 
@@ -65,6 +71,7 @@ static func cloth(look: Dictionary, hem_y: float, band: float) -> ShaderMaterial
 	m.set_shader_parameter("motif", look.get("motif", DIAMONDS))
 	m.set_shader_parameter("hem_y", hem_y)
 	m.set_shader_parameter("band", band)
+	m.set_shader_parameter("patched", not look.has("price"))  # what you buy is whole
 	return m
 
 
@@ -85,12 +92,7 @@ static func build_hat(hat: Node3D, id: String) -> Node3D:
 			_put(hat, _tube(0.17, 0.28, 0.36), felt, Vector3(0, 0.2, 0))
 			_put(hat, _tube(0.268, 0.285, 0.07), _plain(Color(0.6, 0.25, 0.75)), Vector3(0, 0.08, 0))
 			_put(hat, _box(0.11, 0.1, 0.03), _shiny(Color(1.0, 0.78, 0.25)), Vector3(0, 0.09, -0.28))
-			var tip := Node3D.new()
-			tip.position.y = 0.38
-			hat.add_child(tip)
-			_put(tip, _ball(0.17), felt, Vector3.ZERO)
-			_put(tip, _tube(0.015, 0.17, 0.42), felt, Vector3(0, 0.2, 0))
-			return tip
+			return floppy_tip(hat, 0.38, 0.17, 0.56, felt)
 		"yankee":
 			var navy := _plain(Color(0.08, 0.15, 0.42))
 			_put(hat, _tube(0.275, 0.3, 0.16), navy, Vector3(0, 0.06, 0))
@@ -160,6 +162,25 @@ static func build_hat(hat: Node3D, id: String) -> Node3D:
 				_put(hat, _ball(0.028), gold, where + Vector3.UP * 0.095)
 				_put(hat, _ball(0.03), Effects.glow([Color(1.0, 0.2, 0.3), Color(0.3, 0.6, 1.0)][i % 2]), Vector3(where.x * 1.03, 0.09, where.z * 1.03))
 	return null
+
+
+## The end of a pointy hat: joints inside each other, so it can fold over. Returns the lowest.
+static func floppy_tip(hat: Node3D, height: float, wide: float, long: float, stuff: Material) -> Node3D:
+	var first: Node3D
+	var parent := hat
+	for i in FLOPS:
+		var joint := Node3D.new()
+		joint.name = "Flop"
+		joint.position.y = height if i == 0 else long / FLOPS
+		joint.rotation = Vector3(0.28, 0, -0.3)
+		parent.add_child(joint)
+		var from := lerpf(wide, 0.02, float(i) / FLOPS)
+		_put(joint, _ball(from), stuff, Vector3.ZERO)  # hides the bend
+		_put(joint, _tube(lerpf(wide, 0.02, float(i + 1) / FLOPS), from, long / FLOPS), stuff, Vector3(0, long / FLOPS / 2.0, 0))
+		if i == 0:
+			first = joint
+		parent = joint
+	return first
 
 
 ## "head" things sit round the head's centre, "body" ones on the feet's origin, pets on their own.
@@ -262,15 +283,24 @@ static func _prism(width: float, height: float) -> PrismMesh:
 	return m
 
 
-static func _plain(color: Color, roughness := 0.9) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = roughness
+static func _plain(color: Color, roughness := 0.9) -> ShaderMaterial:
+	return _hide(color, roughness, 3)
+
+
+## Weathered stuff, see hide.gdshader for the kinds.
+static func _hide(color: Color, roughness: float, kind: int) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/hide.gdshader")
+	m.set_shader_parameter("color", color)
+	m.set_shader_parameter("rough", roughness)
+	m.set_shader_parameter("kind", kind)
 	return m
 
 
 static func _shiny(color: Color) -> StandardMaterial3D:
-	var m := _plain(color, 0.3)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color.darkened(0.15)
+	m.roughness = 0.45
 	m.metallic = 0.35
 	m.emission_enabled = true
 	m.emission = color

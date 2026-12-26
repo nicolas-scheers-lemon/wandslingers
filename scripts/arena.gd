@@ -5,22 +5,26 @@ extends Node3D
 ## Uses a fixed seed, so both players see the same forest. Nothing here has collision.
 
 ## How far from the centre a mage can go.
+var rooms: Array[AABB] = []  # where mages may be, if that is not simply everything within the radius
+var walkable := AABB()  # where bots may go; empty means all of it
 var radius := 18.3
 ## The music that plays here; see MUSIC in sounds.gd.
 var tune := "music"
 ## The lowest place a mage can stand.
 var floor_y := 0.0
 var spawns: Array[Vector3] = [Vector3(0, 0, 8.5), Vector3(0, 0, -8.5)]
+## Where three or four mages start.
+var corners: Array[Vector3] = [Vector3(-9.5, 0, 9.5), Vector3(9.5, 0, -9.5), Vector3(9.5, 0, 9.5), Vector3(-9.5, 0, -9.5)]
 ## Where the wands wait in a duel: equally far from both mages.
 var stands: Array[Vector3] = [Vector3(-7, 0, 0), Vector3(0, 0, 0), Vector3(7, 0, 0)]
 ## Room for all six wands, for the wand testing mode.
 var test_stands: Array[Vector3] = [Vector3(-7, 0, 0), Vector3(-4.2, 0, 0), Vector3(-1.4, 0, 0), Vector3(1.4, 0, 0), Vector3(4.2, 0, 0), Vector3(7, 0, 0)]
 
-## Where items lie. Each of the first ones also appears at -Z; the prize has a spot of its own, halfway.
-var item_pairs: Array[Vector3] = [Vector3(-9.5, 0, 5.5), Vector3(9.5, 0, 5.5)]
+## Where items can lie: out of the way, so fetching one costs you. Each of the first ones has a twin at -Z; the prize has a spot of its own, halfway.
+var item_pairs: Array[Vector3] = [Vector3(-13, 0, 10), Vector3(13, 0, 10)]
 var finds: Array[String] = []  # items only found here, among the usual ones
 var prize := "moonstone"
-var prize_spot := Vector3(3.5, 0, 0)
+var prize_spot := Vector3(16.5, 0, 0)
 
 var _rng := RandomNumberGenerator.new()
 var _wood := _material(Color(0.42, 0.28, 0.2))
@@ -212,6 +216,24 @@ func _tube_shape(size: float, height: float) -> CylinderShape3D:
 	shape.radius = size
 	shape.height = height
 	return shape
+
+
+## The nearest spot where a mage may be. A spot in one of the rooms stays as it is; heights never change.
+func confine(where: Vector3) -> Vector3:
+	if rooms.is_empty():
+		var flat := Vector2(where.x, where.z).limit_length(radius)
+		return Vector3(flat.x, where.y, flat.y)
+	var best := where
+	var nearest := INF
+	for room in rooms:
+		if where.y < room.position.y or where.y > room.end.y:
+			continue
+		var inside := Vector3(clampf(where.x, room.position.x, room.end.x), where.y, clampf(where.z, room.position.z, room.end.z))
+		var away := inside.distance_squared_to(where)
+		if away < nearest:
+			nearest = away
+			best = inside
+	return best
 
 
 func _collider(parent: Node3D, shape: Shape3D, where: Vector3, degrees := Vector3.ZERO) -> void:

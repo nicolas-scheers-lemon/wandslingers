@@ -18,8 +18,6 @@ func _initialize() -> void:
 	await create_timer(0.4).timeout
 	me = game.local_player()
 	var lair: Lair = game.arena
-	game.keeper._scattered = [8]  # no loose coins on the way
-	game.keeper._fill_room()
 
 	var bare := _parts(me.model)
 	var plain := []
@@ -80,13 +78,27 @@ func _initialize() -> void:
 	me.model.dress(game.profile.outfit)
 	_check("changing keeps the wand and its glow", me.model.charged and me.model._wand.get_child_count() > 3)
 
+	# The mirror
+	_check("you start as a cat", me.model.animal == "cat")
+	me.jump_to(Lair.MIRROR + Vector3.UP * 0.02)
+	await create_timer(0.2).timeout
+	await _use()
+	_check("E at the mirror makes you a fox, clothes and all", me.model.animal == "fox" and me.model.worn.hat == "top_hat" and me.model._tail != null)
+	var seen := {}
+	for i in Animals.KINDS.size():
+		await _use()
+		seen[me.model.animal] = true
+	_check("and on through all of them (%d)" % seen.size(), seen.size() == Animals.KINDS.size() and me.model.animal == "fox")
 	var again := Profile.new(SAVE, true)
+	_check("which animal you are is saved", again.outfit.animal == "fox")
+	_check("made-up animals are not", Outfits.clean({"animal": "dummy"}).animal == "" and Outfits.clean({"animal": 4}).animal == "")
 	_check("clothes are saved", again.clothes == ["top_hat", "owl"] and again.outfit.hat == "top_hat" and again.outfit.extra == "owl")
-	_check("nonsense is cleaned up", Outfits.clean({"hat": "owl", "cape": 7, "robe": "x", "nose": "crown"}) == {"hat": "", "cape": "", "robe": "", "extra": ""} and Outfits.clean(3).hat == "")
+	_check("nonsense is cleaned up", Outfits.clean({"hat": "owl", "cape": 7, "robe": "x", "nose": "crown"}) == {"hat": "", "cape": "", "robe": "", "extra": "", "animal": ""} and Outfits.clean(3).hat == "")
 
 	game.practice(0)
 	me = game.local_player()
 	await create_timer(0.3).timeout
+	_check("you are a fox in a duel too", me.model.animal == "fox")
 	_check("you wear it in a duel", me.model.worn.hat == "top_hat" and me.model.worn.extra == "owl")
 	game.leave("")
 	await create_timer(0.3).timeout
