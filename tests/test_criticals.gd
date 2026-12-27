@@ -26,10 +26,9 @@ func _initialize() -> void:
 	for accuracy: float in [0.74, 0.75]:
 		await create_timer(0.4).timeout
 		me.mana = 100.0
-		me.health = 20.0
 		me.wand = "fire"
-		game.server_cast(1, "heal", Vector3.ZERO, accuracy)
-		_near("heal at %d%%" % roundi(accuracy * 100), me.health - 20.0, Spells.DATA.heal.amount * Spells.power(accuracy))
+		game.server_cast(1, "hotfoot", Vector3.ZERO, accuracy)
+		_near("hotfoot at %d%%" % roundi(accuracy * 100), me.hot_time, Spells.DATA.hotfoot.duration * Spells.power(accuracy))
 		await create_timer(0.4).timeout
 		me.mana = 100.0
 		me.wand = "zap"

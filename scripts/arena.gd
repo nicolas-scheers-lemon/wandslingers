@@ -17,8 +17,8 @@ var spawns: Array[Vector3] = [Vector3(0, 0, 8.5), Vector3(0, 0, -8.5)]
 var corners: Array[Vector3] = [Vector3(-9.5, 0, 9.5), Vector3(9.5, 0, -9.5), Vector3(9.5, 0, 9.5), Vector3(-9.5, 0, -9.5)]
 ## Where the wands wait in a duel: equally far from both mages.
 var stands: Array[Vector3] = [Vector3(-7, 0, 0), Vector3(0, 0, 0), Vector3(7, 0, 0)]
-## Room for all six wands, for the wand testing mode.
-var test_stands: Array[Vector3] = [Vector3(-7, 0, 0), Vector3(-4.2, 0, 0), Vector3(-1.4, 0, 0), Vector3(1.4, 0, 0), Vector3(4.2, 0, 0), Vector3(7, 0, 0)]
+## Room for all seven wands, for the wand testing mode.
+var test_stands: Array[Vector3] = [Vector3(-7.2, 0, 0), Vector3(-4.8, 0, 0), Vector3(-2.4, 0, 0), Vector3(0, 0, 0), Vector3(2.4, 0, 0), Vector3(4.8, 0, 0), Vector3(7.2, 0, 0)]
 
 ## Where items can lie: out of the way, so fetching one costs you. Each of the first ones has a twin at -Z; the prize has a spot of its own, halfway.
 var item_pairs: Array[Vector3] = [Vector3(-13, 0, 10), Vector3(13, 0, 10)]
@@ -334,6 +334,30 @@ func _emblem(top: Node3D, to: String) -> void:
 				_add(top, _cone(part[1], part[1], part[2], 8), green, part[0])
 			_add(top, _cone(0.05, 0.05, 0.24, 8), green, Vector3(-0.12, 0.02, 0), Vector3(0, 0, 90))
 			_add(top, _cone(0.05, 0.05, 0.24, 8), green, Vector3(0.12, 0.1, 0), Vector3(0, 0, 90))
+		"duel 3":  # a snowflake
+			var frost := _material(Color(0.75, 0.93, 1.0), 1.3)
+			for i in 3:
+				_add(top, BoxMesh.new(), frost, Vector3(0, 0.04, 0), Vector3(0, 0, i * 60), Vector3(0.07, 0.95, 0.07))
+			for i in 6:
+				for side: float in [-1.0, 1.0]:
+					var way := Vector3.UP.rotated(Vector3.BACK, i * TAU / 6.0)
+					_add(top, BoxMesh.new(), frost, Vector3(0, 0.04, 0) + way * 0.33 + way.rotated(Vector3.BACK, side * PI / 2.0) * 0.07, Vector3(0, 0, i * 60 - side * 50), Vector3(0.05, 0.2, 0.05))
+		"duel 4":  # the television tower
+			var pale := _material(Color(0.85, 0.85, 0.95), 0.6)
+			_add(top, _cone(0.03, 0.09, 0.7), pale, Vector3(0, -0.12, 0))
+			_add(top, _blob(), _material(Color(1.0, 0.8, 0.3), 1.4), Vector3(0, 0.2, 0), Vector3.ZERO, Vector3.ONE * 0.3)
+			for i in 3:
+				_add(top, _cone(0.024, 0.028, 0.13), pale if i % 2 else _material(Color(0.95, 0.12, 0.1), 1.0), Vector3(0, 0.4 + i * 0.13, 0))
+		"duel 5":  # a gladiator's helmet
+			var bronze := _material(Color(0.95, 0.62, 0.22), 0.7)
+			_add(top, _blob(), bronze, Vector3(0, 0.06, 0), Vector3.ZERO, Vector3(0.6, 0.6, 0.5))
+			_add(top, _cone(0.3, 0.24, 0.32, 9), bronze, Vector3(0, -0.12, 0), Vector3.ZERO, Vector3(1, 1, 0.85))
+			_add(top, _cone(0.42, 0.42, 0.04, 14), bronze, Vector3(0, 0.02, 0.02), Vector3(8, 0, 0))
+			for side: float in [-1.0, 1.0]:
+				_add(top, BoxMesh.new(), _material(Color(0.03, 0.02, 0.03)), Vector3(side * 0.1, -0.1, 0.24), Vector3(0, side * 22, 0), Vector3(0.12, 0.09, 0.04))
+			for i in 5:
+				var angle := -0.9 + i * 0.45
+				_add(top, BoxMesh.new(), _material(Color(0.9, 0.12, 0.2), 0.9), Vector3(sin(angle) * 0.36, 0.08 + cos(angle) * 0.38, 0), Vector3(0, 0, -rad_to_deg(angle)), Vector3(0.18, 0.22, 0.09))
 		"online":  # two mages' hats
 			for side: float in [-1.0, 1.0]:
 				var cloth := _material(Color(0.95, 0.5, 0.15) if side < 0.0 else Color(0.2, 0.7, 0.58), 0.6)

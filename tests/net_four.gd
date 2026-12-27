@@ -58,7 +58,7 @@ func _story() -> String:
 	var oops := await _travel(1, 4)
 	if oops != "":
 		return oops
-	for round_ in 3:
+	for round_ in Game.WINS_NEEDED:
 		if not await _until(func() -> bool: return game.round_active, 10.0):
 			return "round %d never began" % round_
 		if role == "host":
@@ -69,7 +69,7 @@ func _story() -> String:
 		if not await _until(func() -> bool: return int(game.scores.get(1, 0)) == round_ + 1, 6.0):
 			return "round %d was not counted: %s" % [round_, game.scores]
 	if not game.match_over:
-		return "three rounds did not win it"
+		return "two rounds did not win it"
 	if not await _until(func() -> bool: return game._gates.size() == 2 and not game.local_player().down, 5.0):
 		return "nobody got up for the portals"
 	await create_timer(0.7).timeout
@@ -97,7 +97,7 @@ func _first_duel() -> String:
 		if not await _until(func() -> bool: return p.global_position.distance_to(Vector3(i * 1.5, 0, 3)) < 0.4, 3.0):
 			return "do not see mage %d move" % i
 	await create_timer(0.8).timeout
-	var oops := await _travel(2, 3)
+	var oops := await _travel(4, 3)
 	if oops != "":
 		return oops
 	me = game.local_player()

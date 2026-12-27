@@ -92,6 +92,24 @@ func _initialize() -> void:
 	await _cast(me, "skate")
 	_check("skate speeds you up and clears a slow", me.haste_time > 3.0 and me.slow_time == 0.0)
 
+	# Hotfoot
+	bot.set_physics_process(false)
+	var health := me.health
+	await _cast(me, "hotfoot")
+	_check("hotfoot heals nothing any more", me.hot_time > 3.0 and me.health <= health)
+	for i in 5:
+		me.jump_to(Vector3(-3.0 + i, 0.05, 3.0))
+		await create_timer(0.12).timeout
+	_check("it leaves a trail of fire (%d)" % game.footprints.prints.size(), game.footprints.prints.size() >= 4)
+	bot.health = 100.0
+	health = me.health
+	bot.global_position = Vector3(-2.0, 0.05, 3.0)
+	await create_timer(1.1).timeout
+	_check("which burns who steps in it (%.0f left), but not you" % bot.health, bot.health < 95.0 and bot.health > 80.0 and me.health >= health)
+	bot.global_position = Vector3(0, 0.05, -8.5)
+	await create_timer(4.0).timeout
+	_check("and goes out", game.footprints.prints.is_empty())
+
 	# Bare-hand bolt, and a fresh round
 	bot.health = 5.0
 	await _cast(me, "spark", bot.chest_position())

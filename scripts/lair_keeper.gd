@@ -51,6 +51,21 @@ func open() -> void:
 	_at = -1
 	_restock()
 	_fill_room()
+	_show_off()
+
+
+## A new trophy makes itself heard when you get home.
+func _show_off() -> void:
+	var lair: Lair = game.arena
+	var fresh := game.profile.fresh.duplicate()
+	game.profile.fresh.clear()
+	for i in fresh:
+		await get_tree().create_timer(0.9).timeout
+		if game.arena != lair:
+			return
+		var where := lair.trophies[i].global_position + Vector3.UP * 0.3
+		SpellLooks.twinkle(game.effects, where, Color(1.0, 0.75, 0.3), 1.1)
+		game.sounds.play_at("critical", where)
 
 
 func _physics_process(delta: float) -> void:
@@ -300,6 +315,7 @@ func _restock() -> void:
 		var mine := wand in game.profile.owned
 		lair.shop[i].hold("" if mine else wand)
 		lair.rack[i].hold(wand if mine and not wand in game.profile.loadout else "")
+	lair.show_trophies(game.profile.wins)
 	for sum in lair.slates:
 		sum.text = str(game.profile.coins)
 	for stand in lair.wardrobe:

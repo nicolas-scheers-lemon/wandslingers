@@ -48,9 +48,8 @@ static func dust(parent: Node3D, where: Vector3, motion: Vector3, icy := false) 
 	p.initial_velocity_min = 0.5
 	p.initial_velocity_max = 1.3
 	p.gravity = Vector3(0, -2, 0)
+	p.position = where + Vector3.UP * 0.05
 	parent.add_child(p)
-	p.global_position = where + Vector3.UP * 0.05
-	p.emitting = true
 	p.create_tween().tween_callback(p.queue_free).set_delay(0.6)
 
 
@@ -64,9 +63,8 @@ static func burst(parent: Node3D, where: Vector3, color: Color, radius: float) -
 	p.initial_velocity_min = radius * 1.5
 	p.initial_velocity_max = radius * 4.0
 	p.gravity = Vector3(0, -5, 0)
+	p.position = where  # before it starts, or the first bits come out in the wrong place
 	parent.add_child(p)
-	p.global_position = where
-	p.emitting = true
 	var flash := MeshInstance3D.new()
 	flash.mesh = SphereMesh.new()
 	var material := glow(color, 0.5)
@@ -102,10 +100,40 @@ static func coins(parent: Node3D, where: Vector3, count: int) -> void:
 	p.initial_velocity_max = 4.6
 	p.angle_max = 360.0
 	p.gravity = Vector3(0, -9, 0)
+	p.position = where  # before it starts, or the first bits come out in the wrong place
 	parent.add_child(p)
-	p.global_position = where
-	p.emitting = true
 	p.create_tween().tween_callback(p.queue_free).set_delay(1.4)
+
+
+## Two spells grinding into each other: long streaks in both colours, flying off all round.
+static func sparks(parent: Node3D, where: Vector3, one: Color, other: Color, count: int) -> void:
+	for i in count:
+		var streak := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(0.08, 0.08, 0.7)
+		streak.mesh = mesh
+		var material := glow((one if i % 2 else other) * 0.75)
+		streak.material_override = material
+		streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(streak)
+		var way := Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 1)).normalized()
+		if absf(way.y) > 0.98:
+			way = Vector3.RIGHT
+		streak.look_at_from_position(where + way * 0.3, where + way * 2.0)
+		var time := randf_range(0.25, 0.5)
+		var tween := streak.create_tween().set_parallel()
+		tween.tween_property(streak, "global_position", where + way * randf_range(1.8, 3.6) + Vector3.DOWN * 0.5, time).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		tween.tween_property(streak, "scale", Vector3(0.3, 0.3, 0.1), time)
+		tween.chain().tween_callback(streak.queue_free)
+	var light := OmniLight3D.new()
+	light.light_color = one.lerp(other, 0.5)
+	light.light_energy = 7.0
+	light.omni_range = 9.0
+	parent.add_child(light)
+	light.global_position = where
+	var fade := light.create_tween()
+	fade.tween_property(light, "light_energy", 0.0, 0.35)
+	fade.tween_callback(light.queue_free)
 
 
 ## A ring racing outwards along the ground.
@@ -131,7 +159,8 @@ static func shockwave(parent: Node3D, where: Vector3, color: Color, radius: floa
 		dust(parent, where + Vector3(sin(i * 0.63), 0, cos(i * 0.63)) * radius * 0.5, Vector3.ZERO)
 
 
-static func bolt(parent: Node3D, from: Vector3, to: Vector3, color: Color) -> void:
+## Forks on the way, and each fork is thinner.
+static func bolt(parent: Node3D, from: Vector3, to: Vector3, color: Color, width := 0.06) -> void:
 	var mesh := ImmediateMesh.new()
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
@@ -144,8 +173,12 @@ static func bolt(parent: Node3D, from: Vector3, to: Vector3, color: Color) -> vo
 	for i in range(1, steps):
 		points.append(from.lerp(to, float(i) / steps) + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.3)
 	points.append(to)
+	if width > 0.05:
+		for i in range(2, points.size() - 1, 3):
+			var side := Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 1)).normalized()
+			bolt(parent, points[i], points[i] + (side + (to - from).normalized()) * randf_range(0.8, 1.8), color, 0.03)
 	# Two crossed ribbons, so the bolt has width from any angle.
-	for side: Vector3 in [Vector3.UP * 0.06, (to - from).cross(Vector3.UP).normalized() * 0.06]:
+	for side: Vector3 in [Vector3.UP * width, (to - from).cross(Vector3.UP).normalized() * width]:
 		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 		for p in points:
 			mesh.surface_add_vertex(p + side)

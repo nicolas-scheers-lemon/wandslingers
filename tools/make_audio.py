@@ -194,6 +194,34 @@ def fire_ring(r):
     return b
 
 
+def hotfoot(r):
+    """A match struck, then small quick steps on hot coals."""
+    b = silence(1.3)
+    add(b, noise(r, 0.35, 900, 3200, 1.2, decay=9, attack=0.03), gain=0.9)
+    add(b, noise(r, 0.8, 300, 700, 0.8, "low", decay=4, attack=0.1), 0.1, 0.9)
+    for k in range(6):
+        add(b, noise(r, 0.12, 2600, 1300, 1.5, decay=32), 0.32 + k * 0.13, 0.6 - 0.06 * k)
+        add(b, tone(0.07, 190, 90, decay=38), 0.32 + k * 0.13, 0.5)
+    return b
+
+
+def cheer(r):
+    """A few hundred ghosts on their feet: a roar that swells, holds, comes back once more and dies away."""
+    b = silence(7.5)
+    for wave, count, gain in ((0.0, 46, 0.07), (1.3, 40, 0.06), (2.7, 34, 0.05)):
+        for _ in range(count):
+            f = r.choice((150, 190, 230, 290, 360)) * r.uniform(0.92, 1.1)
+            add(b, tone(3.2, f, f * r.uniform(1.05, 1.35), decay=r.uniform(0.9, 1.7), attack=r.uniform(0.15, 0.6), fm=r.uniform(1.0, 2.2), ratio=r.choice((2, 3)), fm_decay=0.6), wave + r.uniform(0, 0.8), gain)
+    add(b, noise(r, 6.4, 700, 950, 0.8, decay=0.6, attack=0.4), 0, 0.55)
+    add(b, noise(r, 6.0, 1700, 1200, 1.4, decay=0.7, attack=0.3), 0.1, 0.3)
+    for _ in range(260):  # clapping, or whatever it is ghosts do
+        add(b, noise(r, 0.05, r.uniform(1100, 2300), decay=70), 0.25 + r.uniform(0, 1.0) ** 1.4 * 5.6, 0.13)
+    fade = int(1.5 * SR)
+    for i in range(fade):
+        b[len(b) - fade + i] *= 1 - i / fade
+    return reverb(b, 0.45, 0.84)
+
+
 def ice_wall(r):
     b = silence(1.2)
     add(b, noise(r, 0.5, 180, 900, 0.9, decay=6, attack=0.03))
@@ -385,6 +413,16 @@ def leap(r):
     return reverb(b, 0.12)
 
 
+def clash(r):
+    """Two spells grinding into each other: a crack, then a ringing blade."""
+    b = silence(1.3)
+    add(b, noise(r, 0.09, 3200, 900, 0.8, decay=35, attack=0.0005), gain=1.2)
+    for i, f in enumerate((620, 937, 1410, 2230)):
+        add(b, tone(0.9, f, f * 0.94, decay=5 + i * 1.5, attack=0.001, fm=2.2, ratio=1.41, fm_decay=9), 0.005, 0.4)
+    add(b, noise(r, 0.5, 1200, 4200, 2.0, decay=8, attack=0.01), 0.03, 0.5)
+    return reverb(b, 0.35)
+
+
 def hop(r):
     b = silence(0.9)
     add(b, tone(0.3, 240, 620, decay=6, attack=0.005, fm=1.2, ratio=2.0), gain=0.6)
@@ -485,6 +523,50 @@ def hit_soul_drain(r):
     add(b, tone(0.9, 440, 90, decay=4, fm=3, ratio=1.05, fm_decay=3), gain=0.7)
     add(b, noise(r, 0.6, 250, 1600, 2.5, decay=5, attack=0.1), gain=0.5)
     return reverb(b, 0.4)
+
+
+def cast_bloodthorn(r):
+    b = silence(1.3)
+    add(b, noise(r, 1.0, 300, 110, 0.9, "low", decay=3, attack=0.05), gain=0.8)
+    for i in range(11):  # wood cracking its way up, further and further off
+        at = 0.03 + i * 0.09
+        add(b, noise(r, 0.06, r.uniform(900, 2200), decay=50), at, 0.7 - i * 0.045)
+        add(b, tone(0.09, r.uniform(150, 230), 80, decay=28, fm=2, ratio=0.7), at, 0.6 - i * 0.04)
+    return reverb(b, 0.12)
+
+
+def hit_bloodthorn(r):
+    b = silence(0.9)
+    add(b, tone(0.3, 160, 55, decay=12, fm=2, ratio=0.6))
+    for i in range(7):
+        add(b, noise(r, 0.07, r.uniform(1100, 3000), decay=45), r.uniform(0, 0.12), 0.6)
+    add(b, noise(r, 0.35, 400, 1500, 3, decay=9, attack=0.1), 0.15, 0.55)  # and a sip
+    return reverb(b, 0.12)
+
+
+def briar(r):
+    b = silence(0.8)
+    for i in range(12):
+        add(b, noise(r, 0.08, r.uniform(1500, 4200), decay=35), i * 0.035 + r.uniform(0, 0.02), 0.45)
+    add(b, tone(0.45, 130, 210, decay=7, attack=0.04, fm=3, ratio=0.51), gain=0.5)  # a creak
+    return reverb(b, 0.12)
+
+
+def snapjaw(r):
+    b = silence(0.8)
+    add(b, noise(r, 0.2, 500, 160, 0.9, "low", decay=16), gain=0.8)
+    add(b, tone(0.4, 120, 380, decay=6, attack=0.05, fm=1.5, ratio=0.5), 0.12, 0.6)
+    add(b, tone(0.12, 520, 300, decay=22, fm=1), 0.5, 0.5)
+    return reverb(b, 0.12)
+
+
+def snap(r):
+    b = silence(0.9)
+    add(b, noise(r, 0.05, 2600, decay=60))
+    add(b, tone(0.16, 300, 70, decay=20, fm=2, ratio=0.7), gain=1.0)
+    for at in (0.28, 0.45, 0.62):  # munch
+        add(b, noise(r, 0.09, 500, 250, 1.2, decay=25), at, 0.55)
+    return b
 
 
 def cloak(r):
@@ -745,13 +827,72 @@ def showdown(_):
     return [reverb(left, 0.32, 0.84, 0, True), reverb(right, 0.32, 0.84, 23, True)]
 
 
+def gladiators(_):
+    """Spellosseum: war drums and a grinding low march, then horns over a choir. In E with a flat second."""
+    beat = 60 / 92
+    roots = ["E", "E", "F", "E", "E", "G", "F", "E"] * 2
+    chords = {"E": ("E", "G", "B"), "F": ("F", "A", "C"), "G": ("G", "B", "D")}
+    tune = [
+        ((0, 1.5, "E4"), (1.5, 0.5, "F4"), (2, 2, "G4")), ((0, 1, "F4"), (1, 1, "E4"), (2, 2, "B3")),
+        ((0, 1.5, "F4"), (1.5, 0.5, "G4"), (2, 2, "A4")), ((0, 1, "G4"), (1, 1, "F4"), (2, 2, "E4")),
+        ((0, 1.5, "E4"), (1.5, 0.5, "G4"), (2, 2, "B4")), ((0, 1, "D5"), (1, 1, "B4"), (2, 2, "G4")),
+        ((0, 0.75, "A4"), (0.75, 0.75, "G4"), (1.5, 0.5, "F4"), (2, 1, "A4"), (3, 1, "F4")), ((0, 3.5, "E4"),)]
+    r = random.Random(12)
+    total = len(roots) * 4 * beat
+    left, right = silence(total), silence(total)
+
+    def play(sound, at, pan, gain):
+        add(left, sound, at, gain * math.sqrt(1 - pan), True)
+        add(right, sound, at, gain * math.sqrt(pan), True)
+
+    def drum(at, gain, pitch=1.0, pan=0.5):
+        play(tone(0.7, 118 * pitch, 44 * pitch, decay=7), at, pan, gain)
+        play(noise(r, 0.09, 700 * pitch, 260, 0.9, "low", decay=38), at, pan, gain * 0.7)
+
+    def horn(length, freq):  # brass: the brightness swells in after the note
+        n, out, phase = int(length * SR), [], 0.0
+        for i in range(n):
+            t = i / SR
+            phase += freq * (1 + 0.004 * min(1.0, t * 2) * math.sin(TAU * 5.1 * t) - 0.02 * math.exp(-t * 30)) / SR
+            bright = 1.9 * (1 - math.exp(-t * 9)) * math.exp(-t * 0.5)
+            env = min(1.0, t / 0.045) * min(1.0, (n - i) / (0.1 * SR))
+            out.append(math.sin(TAU * phase + bright * math.sin(TAU * phase)) * env)
+        return out
+
+    for bar, root in enumerate(roots):
+        at, second = bar * 4 * beat, bar >= 8
+        for k, gain, pitch in ((0, 0.75, 1), (0.75, 0.32, 1.5), (1.5, 0.5, 1), (2, 0.62, 1), (2.75, 0.3, 1.5), (3, 0.4, 1.5), (3.5, 0.36, 1.9)):
+            drum(at + k * beat, gain, pitch, 0.5 if pitch == 1 else 0.7)
+        if bar % 4 == 3:  # a roll into the next line
+            for k in range(8):
+                drum(at + (3 + k / 8) * beat, 0.1 + 0.04 * k, 2.1, 0.3)
+        for k in range(8):  # the march: oars, or chains
+            play(tone(0.36, hz(root + "2") * (1 if k % 4 else 0.5), decay=6, fm=2.6, ratio=1, fm_decay=9), at + k * beat / 2, 0.42, 0.34 if k % 2 == 0 else 0.2)
+        for k in (1, 3):
+            play(noise(r, 0.3, 5200, 3600, 2.5, decay=13), at + k * beat, 0.25, 0.09)
+            for f in (1310, 2140):  # sword on shield
+                play(tone(0.4, f, decay=13, fm=1.6, ratio=1.41), at + k * beat, 0.72, 0.05)
+        for i, n in enumerate(chords[root]):  # the dead, humming
+            for drift in (0.995, 1.005):
+                play(tone(4 * beat + 0.6, hz(n + "3") * drift, decay=0.2, attack=0.7, fm=0.6, ratio=2, fm_decay=0.1), at, 0.15 + 0.35 * i, 0.085 if second else 0.045)
+        for k, length, n in tune[bar % 8]:
+            if not second and bar % 2:
+                continue  # the first time round only every other line is answered
+            play(horn(length * beat * 0.95, hz(n) / 2), at + k * beat, 0.42, 0.26)
+            if second:
+                play(horn(length * beat * 0.95, hz(n) * 0.999), at + k * beat + 0.012, 0.62, 0.17)
+        if bar % 8 == 0:
+            play(tone(5.0, 82.4, decay=0.9, fm=3.0, ratio=1.41, fm_decay=1.2), at, 0.5, 0.35)
+    return [reverb(left, 0.3, 0.84, 0, True), reverb(right, 0.3, 0.84, 23, True)]
+
+
 SOUNDS = {f.__name__: (f, p) for f, p in (
     (cast_fireball, .7), (hit_fireball, .9), (cast_ice, .55), (hit_ice, .7), (lightning, .9), (shield, .6),
-    (heal, .6), (blink, .65), (ready, .45), (critical, .55), (cast_spark, .5), (hit_spark, .55), (fire_ring, .75), (ice_wall, .75),
+    (heal, .6), (hotfoot, .65), (cheer, .7), (blink, .65), (ready, .45), (critical, .55), (cast_spark, .5), (hit_spark, .55), (fire_ring, .75), (ice_wall, .75),
     (skate, .5), (pickup, .6), (cast_boulder, .7), (hit_boulder, .9), (stone_skin, .7), (quake, .9),
-    (cast_air_slash, .55), (hit_air_slash, .7), (whirlwind, .6), (rune_shield, .55), (leap, .6), (hop, .5), (void, .8), (page, .4), (cast_soul_drain, .6),
-    (hit_soul_drain, .65), (cloak, .55), (swap, .6), (coin, .5), (gunshot, .9), (ricochet, .5), (boom, .9), (throw, .45), (drink, .6), (slap, .85), (croak, .5), (hoot, .45), (boing, .55), (chime, .45), (shriek, .55), (purr, .6), (splash, .55), (pluck, .55), (smash, .65), (brew, .55), (potion, .6), (portal, .6), (deflect, .6), (critical_hit, .85), (fizzle, .5), (hurt, .8), (blocked, .55), (round_start, .7),
-    (win, .65), (lose, .65), (draw_loop, .35), (ambience, .5), (music, .6), (showdown, .6))}
+    (cast_air_slash, .55), (hit_air_slash, .7), (whirlwind, .6), (rune_shield, .55), (leap, .6), (hop, .5), (clash, .75), (void, .8), (page, .4), (cast_soul_drain, .6),
+    (hit_soul_drain, .65), (cloak, .55), (cast_bloodthorn, .7), (hit_bloodthorn, .75), (briar, .5), (snapjaw, .55), (snap, .8), (swap, .6), (coin, .5), (gunshot, .9), (ricochet, .5), (boom, .9), (throw, .45), (drink, .6), (slap, .85), (croak, .5), (hoot, .45), (boing, .55), (chime, .45), (shriek, .55), (purr, .6), (splash, .55), (pluck, .55), (smash, .65), (brew, .55), (potion, .6), (portal, .6), (deflect, .6), (critical_hit, .85), (fizzle, .5), (hurt, .8), (blocked, .55), (round_start, .7),
+    (win, .65), (lose, .65), (draw_loop, .35), (ambience, .5), (music, .6), (showdown, .6), (gladiators, .62))}
 for n in (1, 2, 3):
     SOUNDS["step%d" % n] = (step, .5)
 

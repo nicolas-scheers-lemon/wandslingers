@@ -4,12 +4,13 @@ class_name Wands
 
 const DATA := {
 	"": {"name": "Bare hands", "spells": ["spark", "leap"], "color": Color(0.8, 0.7, 1.0)},
-	"fire": {"name": "Fire Wand", "spells": ["fireball", "fire_ring", "heal"], "color": Color(1.0, 0.42, 0.1)},
+	"fire": {"name": "Fire Wand", "spells": ["fireball", "fire_ring", "hotfoot"], "color": Color(1.0, 0.42, 0.1)},
 	"ice": {"name": "Ice Wand", "spells": ["ice", "ice_wall", "skate"], "color": Color(0.45, 0.85, 1.0)},
 	"zap": {"name": "Zap Wand", "spells": ["lightning", "shield", "blink"], "color": Color(1.0, 0.92, 0.35)},
 	"earth": {"name": "Earth Wand", "spells": ["boulder", "stone_skin", "quake"], "color": Color(0.55, 0.8, 0.3)},
 	"wind": {"name": "Wind Wand", "spells": ["air_slash", "rune_shield", "whirlwind"], "color": Color(0.7, 1.0, 0.85)},
 	"shadow": {"name": "Shadow Wand", "spells": ["soul_drain", "cloak", "swap"], "color": Color(0.65, 0.25, 1.0)},
+	"plant": {"name": "Bramble Wand", "spells": ["bloodthorn", "briar", "snapjaw"], "color": Color(0.95, 0.25, 0.4)},
 }
 
 
@@ -76,6 +77,18 @@ static func build(parent: Node3D, wand: String) -> void:
 				_tube(parent, 0.02, 0.003, 0.24, black, Vector3(side * 0.085, 0.52, 0), side * 20)
 			_ball(parent, 0.06, gem, Vector3(0, 0.46, 0))
 			_ball(parent, 0.03, black, Vector3(0, 0.46, 0.045), Vector3(0.5, 1.4, 1))
+		"plant":  # a crooked briar with a rose on top
+			var stem := _matte(Color(0.2, 0.34, 0.13))
+			_tube(parent, 0.03, 0.024, 0.3, stem, Vector3(0, 0.06, 0))
+			_tube(parent, 0.024, 0.018, 0.26, stem, Vector3(0.025, 0.31, 0), -12)
+			for i in 5:
+				var side := 1.0 if i % 2 else -1.0
+				_tube(parent, 0.014, 0.0, 0.075, _matte(Color(0.5, 0.3, 0.2)), Vector3(side * 0.04 + i * 0.006, 0.02 + i * 0.085, 0), side * -65)
+			_ball(parent, 0.055, stem, Vector3(-0.05, 0.36, 0), Vector3(1.6, 0.35, 0.8), -30)
+			for i in 5:
+				var way := Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 5.0)
+				_ball(parent, 0.055, _matte(Color(0.6, 0.07, 0.17)), Vector3(0.05, 0.46, 0) + way * 0.055, Vector3(0.9, 1.1, 0.9))
+			_ball(parent, 0.05, gem, Vector3(0.05, 0.5, 0))
 
 
 static func _matte(color: Color) -> StandardMaterial3D:

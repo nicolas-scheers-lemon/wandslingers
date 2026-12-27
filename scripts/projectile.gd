@@ -3,6 +3,9 @@ extends Node3D
 ## Flies on every machine, but only the server decides what it hits.
 
 const HOVER := 0.6  # how high a skimming shot stays above the ground
+const ROOTS := 0.3  # the same for one that creeps, low enough to jump over
+const STEP := 0.5  # what a creeping one can climb
+const THORNS_EVERY := 0.65
 
 var game: Game
 var spell := ""
@@ -10,71 +13,57 @@ var caster := 0
 var id := 0
 var accuracy := 0.0
 var velocity := Vector3.ZERO
+var before := Vector3.ZERO  # where the last step started
 var _life := 3.5
 var _facing := Vector3.ZERO  # where the caster looked, for shots that level out
-var _body: MeshInstance3D
+var _body: Node3D
+var _bare := THORNS_EVERY  # how far it crept since the last thorn came up
 
 
 func _ready() -> void:
+	before = global_position
 	var color: Color = Items.shot(spell).color
 	_life = Items.shot(spell).get("life", _life)
 	if game.players.has(caster):
 		_facing = -game.players[caster].global_basis.z
-	var body := MeshInstance3D.new()
-	_body = body
-	body.material_override = Effects.glow(color)
-	if spell == "ice":
-		var shard := CylinderMesh.new()
-		shard.top_radius = 0.0
-		shard.bottom_radius = 0.15
-		shard.height = 0.9
-		shard.radial_segments = 6
-		body.mesh = shard
-		body.rotation.x = -PI / 2
-	elif spell == "air_slash":
-		var ring := TorusMesh.new()
-		ring.inner_radius = 0.42
-		ring.outer_radius = 0.55
-		body.mesh = ring
-		body.scale = Vector3(1.3, 1, 0.5)
-	elif spell == "boulder":
-		var rock := SphereMesh.new()
-		rock.radius = 0.5
-		rock.height = 0.9
-		rock.radial_segments = 7
-		rock.rings = 3
-		body.mesh = rock
-		var stone := StandardMaterial3D.new()
-		stone.albedo_color = Color(0.48, 0.4, 0.34)
-		body.material_override = stone
-	elif spell == "bullet":
-		body.mesh = SphereMesh.new()
-		body.scale = Vector3(0.09, 0.09, 0.9)
-	elif Items.DATA.has(spell):
-		Items.build(body, spell)
-		body.scale = Vector3.ONE * (3.0 if spell == "lasso" else 1.6)
-	else:
-		var ball := SphereMesh.new()
-		ball.radius = 0.17 if spell == "spark" else 0.32
-		ball.height = ball.radius * 2.0
-		body.mesh = ball
+	_body = SpellLooks.body(spell)
+	if _body == null:  # something thrown or shot, not a spell
+		var thing := MeshInstance3D.new()
+		thing.material_override = Effects.glow(color)
+		_body = thing
+		if spell == "bullet":
+			thing.mesh = SphereMesh.new()
+			thing.scale = Vector3(0.09, 0.09, 0.9)
+		else:
+			Items.build(thing, spell)
+			thing.scale = Vector3.ONE * (3.0 if spell == "lasso" else 1.6)
+			if spell == "trident":  # points first
+				thing.rotation.x = -PI / 2.0
+				_body = Node3D.new()
+				_body.add_child(thing)
 	if Spells.is_critical(accuracy):
-		body.scale *= 1.6
-	add_child(body)
+		_body.scale *= 1.6
+	add_child(_body)
 	var light := OmniLight3D.new()
 	light.light_color = color
 	light.light_energy = 3.0
 	light.omni_range = 6.0
 	add_child(light)
-	add_child(Effects.trail(color))
+	add_child(SpellLooks.trail(spell))
 	if velocity.normalized().abs() != Vector3.UP:
 		look_at(global_position + velocity)
+
+
+## How good it is in a clash. Whatever was not drawn, such as a bomb, loses to anything that was.
+func strength() -> float:
+	return accuracy if Spells.DATA.has(spell) else -1.0
 
 
 ## Turned round by a rune shield: it now belongs to the mage who deflected it.
 func deflect(new_caster: int, where: Vector3, new_velocity: Vector3) -> void:
 	caster = new_caster
 	global_position = where
+	before = where
 	velocity = new_velocity
 	_facing = Vector3.ZERO
 	_life = maxf(_life, 2.5)
@@ -91,14 +80,21 @@ func _physics_process(delta: float) -> void:
 			velocity = heading.slerp(wanted, minf(1.0, data.homing * delta / angle)) * data.speed
 	var fall: float = data.get("gravity", 0.0) * delta
 	var from := global_position
+	before = from
 	var to := from + velocity * delta + Vector3.DOWN * fall * delta * 0.5
 	velocity.y -= fall
 	if data.get("skims", false):
 		to = _skim(from, to)
+	elif data.has("creeps"):
+		to = _creep(from, to)
 	if spell == "boulder" or data.has("tumbles"):
 		_body.rotate_object_local(Vector3.RIGHT, delta * 9.0)
-	elif spell in ["air_slash", "lasso"]:
+	elif spell == "lasso":
 		_body.rotate_object_local(Vector3.UP, delta * 9.0)
+	elif spell in ["ice", "spark", "trident"]:
+		_body.rotate_object_local(Vector3.BACK, delta * 7.0)
+	if spell != "lasso" and velocity.normalized().abs() != Vector3.UP:
+		look_at(from + velocity)  # it may have been sent back, or be chasing someone
 	global_position = to
 	_life -= delta
 	if not multiplayer.is_server():
@@ -106,17 +102,22 @@ func _physics_process(delta: float) -> void:
 			queue_free()
 		return
 	var query := PhysicsRayQueryParameters3D.create(from, to, 1)
+	if data.has("creeps"):  # over bumps, not into them
+		query.from = from + Vector3.UP * STEP
+		query.to = Vector3(to.x, query.from.y, to.z)
 	var wall := get_world_3d().direct_space_state.intersect_ray(query)
 	if wall:
-		to = wall.position
+		to = wall.position - (Vector3.UP * STEP if data.has("creeps") else Vector3.ZERO)
 		# Fire melts ice walls.
-		if spell == "fireball" and wall.collider.has_meta("zone"):
+		if spell in ["fireball", "spice"] and wall.collider.has_meta("zone"):
 			game.server_remove_zone(wall.collider.get_meta("zone"))
 	enemy = _first_hit(from, to, data.get("size", 0.3))
 	if enemy and enemy.rune_time > 0.0:
-		game.server_deflect(self, enemy)
-	elif enemy:
-		game.server_projectile_hit(self, enemy.chest_position(), enemy)
+		if game.server_deflect(self, enemy):
+			return
+		enemy = _first_hit(from, to, data.get("size", 0.3))  # the runes are gone: does it still hit?
+	if enemy:
+		game.server_projectile_hit(self, enemy.global_position + Vector3.UP * ROOTS if data.has("creeps") else enemy.chest_position(), enemy)
 	elif wall or _life <= 0.0:
 		game.server_projectile_hit(self, to, null)
 
@@ -138,6 +139,19 @@ func _skim(from: Vector3, to: Vector3) -> Vector3:
 		velocity = ahead.normalized() * velocity.length()
 		look_at(global_position + velocity)
 	return Vector3(to.x, maxf(to.y, ground.position.y + HOVER), to.z)
+
+
+## Follows the ground up and down, and leaves a row of thorns behind.
+func _creep(from: Vector3, to: Vector3) -> Vector3:
+	var above := Vector3(to.x, from.y + STEP, to.z)
+	var ground := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(above, above + Vector3.DOWN * 40.0, 1))
+	if ground:
+		to.y = ground.position.y + ROOTS
+	_bare += Vector2(to.x - from.x, to.z - from.z).length()
+	if _bare >= THORNS_EVERY:
+		_bare = 0.0
+		Plants.thorn(game.effects, to + Vector3.DOWN * ROOTS, velocity, 1.35 if Spells.is_critical(accuracy) else 1.0)
+	return to
 
 
 ## The foe this step of the flight runs into. A rune shield catches shots from further off.

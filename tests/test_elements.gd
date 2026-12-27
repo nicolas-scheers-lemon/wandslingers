@@ -65,6 +65,20 @@ func _initialize() -> void:
 		await _cast(me, spell, bot.chest_position())
 		await create_timer(2.6).timeout
 		_check("rune shield sends %s back" % spell, bot.health == 100.0 and me.health < 100.0)
+	# Sending back costs what the shot cost; with too little left the shield breaks
+	for shot: Array in [["fireball", 60.0, 35.0, true], ["bullet", 60.0, 50.0, true], ["fireball", 20.0, 20.0, false]]:
+		await _place(7, -7)
+		me.health = 100.0
+		game.round_active = not shot[3]  # no mana trickles back while we count, but a hit needs a running round
+		bot.rune_time = 3.0
+		bot.mana = shot[1]
+		var spot := bot.chest_position()
+		game.server_shoot(1, shot[0], spot + Vector3(0, 0, 4), spot, 0.5)
+		await create_timer(0.35).timeout
+		game.round_active = true
+		_check("a %s with %.0f mana left: %s (%.0f left)" % [shot[0], shot[1], "goes back" if shot[3] else "breaks the shield", bot.mana],
+			(absf(bot.mana - shot[2]) < 0.5 or not shot[3] and bot.mana >= shot[2]) and (bot.rune_time > 0.0) == shot[3] and (bot.health == 100.0) == shot[3])
+		await create_timer(0.8).timeout
 	for near: Array in [["whirlwind shoves a mage who gets close", 1.5, "", true], ["whirlwind leaves a mage further off alone", 4.0, "", false], ["stone skin stands firm in a whirlwind", 1.5, "stone_skin", false]]:
 		await _place(0, -near[1])
 		if near[2] != "":
@@ -93,7 +107,7 @@ func _initialize() -> void:
 	me.health = 50.0
 	await _cast(me, "soul_drain", bot.chest_position() + Vector3(5, 0, 0))
 	await create_timer(2.2).timeout
-	_check("soul drain curves in and heals half (%.1f, +%.1f)" % [100 - bot.health, me.health - 50], bot.health < 100.0 and absf((me.health - 50.0) - (100.0 - bot.health) / 2) < 0.1)
+	_check("the haunt curves in (%.1f) and heals nobody" % (100 - bot.health), bot.health < 100.0 and me.health == 50.0)
 	await _place(8, -8)
 	await _cast(bot, "cloak")
 	await create_timer(0.1).timeout
@@ -121,8 +135,8 @@ func _initialize() -> void:
 		var damage := {}
 		for side: float in [0.9, 5.0]:
 			await _place(6, -6)
-			bot.cloak_time = 9.0  # or soul drain would curve in and hit
-			if Spells.DATA[spell].has("skims"):  # never lands on the ground, so let it hit something in the air
+			bot.cloak_time = 9.0  # or the haunt would curve in and hit
+			if Spells.DATA[spell].has("skims") or Spells.DATA[spell].has("creeps"):  # never lands on the ground, so let it hit something in the air
 				await _cast(me, spell, Vector3(side, 1, -6))
 				await physics_frame
 				game.server_projectile_hit(game.find_children("*", "Projectile", true, false)[0], Vector3(side, 1, -6), null)
@@ -139,7 +153,7 @@ func _initialize() -> void:
 	var wall_z: float = game._zones.values()[0].global_position.z
 	_check("an ice wall stops the blast", not game._open_between(Vector3(0, 1, wall_z + 0.6), bot.chest_position()) and game._open_between(Vector3(0, 1, wall_z - 0.6), bot.chest_position()))
 
-	# Six wands, three on show, and it varies
+	# Seven wands, three on show, and it varies
 	var shown := {}
 	for i in 40:
 		game._server_new_round()
@@ -149,7 +163,7 @@ func _initialize() -> void:
 			break
 		for w: String in out:
 			shown[w] = true
-	_check("rounds put out three different wands from all six", shown.size() == 6)
+	_check("rounds put out three different wands from all seven", shown.size() == 7)
 	quit(1 if failed else 0)
 
 

@@ -1,16 +1,21 @@
 class_name MageAuras
 extends Node3D
-## Things circling a mage: rocks for Stone Skin, wind bands for Whirlwind, runes for Rune Shield.
+## Things circling a mage: rocks for Stone Skin, wind bands for Whirlwind, runes for Rune Shield, brambles for Briar Coat. And burning feet for Hotfoot.
 
 var _rocks := Node3D.new()
 var _winds := Node3D.new()
 var _runes := Node3D.new()
+var _briars := Node3D.new()
+var _feet := SpellLooks.burning_feet()
 
 
 func _ready() -> void:
 	add_child(_rocks)
 	add_child(_winds)
 	add_child(_runes)
+	add_child(_briars)
+	add_child(_feet)
+	Plants.coat(_briars)
 	var stone := StandardMaterial3D.new()
 	stone.albedo_color = Color(0.52, 0.46, 0.42)
 	for i in 9:
@@ -37,7 +42,7 @@ func _ready() -> void:
 		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_winds.add_child(band)
 	var color: Color = Spells.DATA.rune_shield.color
-	var signs: Array[String] = ["boulder", "quake", "heal", "ice_wall", "lightning", "soul_drain", "swap"]
+	var signs: Array[String] = ["boulder", "quake", "hotfoot", "ice_wall", "lightning", "soul_drain", "swap"]
 	for i in signs.size():
 		var angle := TAU * i / signs.size()
 		var rune := MeshInstance3D.new()
@@ -55,16 +60,19 @@ func _ready() -> void:
 	dome.position.y = 1.0
 	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_runes.add_child(dome)
-	show_for(false, false, false)
+	show_for(false, false, false, false, false)
 
 
-func show_for(rocks: bool, winds: bool, runes: bool) -> void:
+func show_for(rocks: bool, winds: bool, runes: bool, briars: bool, feet: bool) -> void:
 	_rocks.visible = rocks
 	_winds.visible = winds
 	_runes.visible = runes
+	_briars.visible = briars
+	_feet.visible = feet
 
 
 func _process(delta: float) -> void:
 	_rocks.rotate_y(delta * 1.8)
 	_winds.rotate_y(delta * 11.0)
 	_runes.rotate_y(delta * 1.2)
+	_briars.rotate_y(delta * 0.9)

@@ -32,6 +32,7 @@ const HOLE_TOP := 2.9
 const ALTAR_COLOR := Color(0.25, 0.95, 0.85)
 ## Beside the duel portal: E on this stone changes where it leads.
 const WORLD_STONE := Vector3(2.6, 0, -6.3)
+const MANTEL := Vector3(-3.5, 2.02, 7.14)  # the middle of the shelf over the fire
 const RUN := 8.1  # length of the ramp along the ground
 
 ## Where to stand and what it opens. The emblem on top is in _emblem.
@@ -40,7 +41,7 @@ const PORTALS: Array[Dictionary] = [
 	{"where": Vector3(2.4, CELLAR, 7.4), "turn": 180.0, "to": "training"},  # in sight of the stairs
 ]
 ## The colour of the duel portal for each arena.
-const WORLDS: Array[Color] = [Color(0.55, 0.4, 1.0), Color(0.3, 1.0, 0.55), Color(1.0, 0.36, 0.22)]
+const WORLDS: Array[Color] = [Color(0.55, 0.4, 1.0), Color(0.3, 1.0, 0.55), Color(1.0, 0.36, 0.22), Color(0.7, 0.9, 1.0), Color(1.0, 0.78, 0.12), Color(1.0, 0.22, 0.5)]
 const TRAINING_COLOR := Color(0.3, 0.8, 1.0)
 ## Runes, as strokes between points on a small grid.
 const RUNES := [
@@ -60,7 +61,10 @@ var wardrobe: Array[OutfitStand] = []
 var mirror := SubViewport.new()  # what the mirror sees; the keeper turns it on when you are there
 var slates: Array[Label3D] = []  # where the shops chalk up your coins
 var worlds: Array[Node3D] = []  # the duel portal and its stone, once for each arena
+var trophies: Array[Node3D] = []  # one place for each arena
 var altar_fire := Node3D.new()
+var _snuffed: Array[Light3D] = []  # lamps you cannot see from where you are
+var _below := true  # whether the cellar is lit
 var altar_runes: StandardMaterial3D
 var altar_wheel := Node3D.new()  # the ring of runes on the floor
 var brew: Array  # the cauldron's liquid and light
@@ -91,11 +95,12 @@ func _init() -> void:
 	floor_y = CELLAR
 	spawns = [Vector3(0, 0, 2.6)]
 	test_stands = []
-	for i in 6:
-		test_stands.append(Vector3(-8.0 + i * 2.4, CELLAR, 2.0))
+	for i in 7:
+		test_stands.append(Vector3(-8.0 + i * 2.0, CELLAR, 2.0))
 
 
 func _process(delta: float) -> void:
+	_save_oil()
 	_breathe(delta)
 	if altar_fire.visible:
 		altar_wheel.rotate_y(delta * 0.35)
@@ -104,6 +109,27 @@ func _process(delta: float) -> void:
 	for i in _strays.size():
 		_strays[i].rotate_y(delta * (0.25 if i % 2 else -0.3))
 		_strays[i].position.y += cos(Time.get_ticks_msec() / 900.0 + i * 2.0) * delta * 0.09
+
+
+## Nobody sees the cellar from upstairs, unless they stand at the top of the ramp. So its lamps are out until then.
+func _save_oil() -> void:
+	var eye := get_viewport().get_camera_3d()
+	if eye == null:
+		return
+	var at := to_local(eye.global_position)
+	var below := at.y < 0.3 or STAIRS.grow(3.5).has_point(Vector2(at.x, at.z))
+	if below == _below:
+		return
+	_below = below
+	for lamp in _snuffed:
+		if is_instance_valid(lamp):
+			lamp.show()
+	_snuffed.clear()
+	if not below:
+		for lamp: Light3D in find_children("*", "Light3D", true, false):
+			if lamp.visible and to_local(lamp.global_position).y < -0.5:
+				lamp.hide()
+				_snuffed.append(lamp)
 
 
 func _build(root: Node3D) -> void:
@@ -182,8 +208,8 @@ func _shop(root: Node3D) -> void:
 	_solid_box(root, Vector3(0.9, 0.9, 10.0), _dark_wood, Vector3(-8.0, 0.45, 0))
 	_add(root, BoxMesh.new(), _wood, Vector3(-8.0, 0.95, 0), Vector3.ZERO, Vector3(1.15, 0.1, 10.3))
 	_add(root, BoxMesh.new(), _material(Color(0.45, 0.1, 0.28)), Vector3(-7.52, 0.6, 0), Vector3.ZERO, Vector3(0.05, 0.6, 10.05))
-	for i in 6:
-		shop.append(_stand(root, Vector3(-8.0, 0.95, -4.0 + 1.6 * i), -0.35))
+	for i in 7:
+		shop.append(_stand(root, Vector3(-8.0, 0.95, -4.2 + 1.4 * i), -0.35))
 	_hire(root, 3, {}, Vector3(-9.2, 0, 0.8), -PI / 2.0)
 	_slate(root, Vector3(-9.5, 3.75, 0), 90.0)
 	for level in 3:
@@ -215,18 +241,21 @@ func _slate(root: Node3D, where: Vector3, turn: float) -> void:
 	slates.append(sum)
 
 
-## The portal to a duel looks different for each arena, so it is here three times with one showing.
+## The portal to a duel looks different for each arena, so it is here once for each with one showing.
 func _ways_out(root: Node3D) -> void:
 	_portal(root, PORTALS[1].merged({"color": TRAINING_COLOR}))
 	_add(root, _cone(0.24, 0.4, 0.9, 6), _stone, WORLD_STONE + Vector3.UP * 0.45, Vector3(0, 15, 0))
 	_add(root, _cone(0.42, 0.3, 0.16, 6), _stone, WORLD_STONE + Vector3.UP * 0.95, Vector3(0, 15, 0))
 	_collider(root, _tube_shape(0.38, 1.1), WORLD_STONE + Vector3.UP * 0.55)
+	var after := 0
 	for i in WORLDS.size():
 		var world := Node3D.new()
 		world.visible = i == 0
 		root.add_child(world)
 		worlds.append(world)
 		_portal(world, {"where": PORTALS[0].where, "turn": 0.0, "to": "duel %d" % i, "color": WORLDS[i]})
+		if i == 2:
+			after = _rng.state
 		var small := Node3D.new()
 		small.position = WORLD_STONE + Vector3.UP * 1.45
 		small.scale = Vector3.ONE * 0.62
@@ -234,6 +263,19 @@ func _ways_out(root: Node3D) -> void:
 		_emblem(small, "duel %d" % i)
 		_add(world, _cone(0.33, 0.33, 0.04, 6), _material(WORLDS[i], 1.4), WORLD_STONE + Vector3.UP * 1.03, Vector3(0, 15, 0))
 		_glow_light(world, WORLD_STONE + Vector3(0, 1.6, 0.3), WORLDS[i], 1.2, 2.5)
+	_rng.state = after  # another arena must not move the rocks and trees outside
+
+
+## Your trophies, with a notch in the wood for every duel won there, up to ten.
+func show_trophies(wins: Dictionary) -> void:
+	for i in trophies.size():
+		for part in trophies[i].get_children():
+			part.free()
+		var won: int = wins.get(i, 0)
+		Trophies.build(trophies[i], i, won)
+		for k in mini(won, Trophies.GOLD_AT):
+			var notch := Vector3(((mini(won, Trophies.GOLD_AT) - 1) / 2.0 - k) * 0.036, -0.07, -0.275)
+			_add(trophies[i], BoxMesh.new(), _material(Color(0.95, 0.85, 0.65), 0.5), notch, Vector3(0, 0, 6 * sin(k * 2.3 + i)), Vector3(0.014, 0.085, 0.02))
 
 
 func show_world(index: int) -> void:
@@ -358,9 +400,9 @@ func _rune(parent: Node3D, where: Vector3, degrees: Vector3, which: int, size: f
 
 ## Wands you own but are not carrying.
 func _rack(root: Node3D) -> void:
-	_add(root, BoxMesh.new(), _wood, Vector3(9.85, 1.6, -4.8), Vector3.ZERO, Vector3(0.12, 1.9, 5.5))
-	_add(root, BoxMesh.new(), _dark_wood, Vector3(9.72, 1.15, -4.8), Vector3.ZERO, Vector3(0.35, 0.09, 5.5))
-	for i in 6:
+	_add(root, BoxMesh.new(), _wood, Vector3(9.85, 1.6, -4.35), Vector3.ZERO, Vector3(0.12, 1.9, 6.4))
+	_add(root, BoxMesh.new(), _dark_wood, Vector3(9.72, 1.15, -4.35), Vector3.ZERO, Vector3(0.35, 0.09, 6.4))
+	for i in 7:
 		rack.append(_stand(root, Vector3(9.5, 0.4, -7.05 + 0.9 * i), 0.0, false))
 		_add(root, _cone(0.03, 0.04, 0.3, 6), _stone, Vector3(9.66, 1.6, -7.05 + 0.9 * i), Vector3(0, 0, 80))
 
@@ -485,6 +527,13 @@ func _furniture(root: Node3D) -> void:
 	for i in 5:
 		_flame(root, Vector3(-4.0 + i * 0.25, 0.32 + 0.12 * (i % 2), 7.05), 2.6)
 	_glow_light(root, Vector3(-3.5, 1.0, 6.3), Color(1.0, 0.5, 0.2), 3.5, 8.0)
+	for i in WORLDS.size():
+		var place := Node3D.new()
+		place.position = MANTEL + Vector3((WORLDS.size() - 1) / 2.0 - i, 0, 0) * 0.565
+		place.scale = Vector3.ONE * 1.12
+		root.add_child(place)
+		trophies.append(place)
+	_glow_light(root, MANTEL + Vector3(0, 1.3, -1.1), Color(1.0, 0.78, 0.5), 1.3, 2.6)
 	for x: float in [1.0]:
 		_solid_box(root, Vector3(2.4, 3.0, 0.6), _dark_wood, Vector3(x, 1.5, 7.7))
 		for level in 4:

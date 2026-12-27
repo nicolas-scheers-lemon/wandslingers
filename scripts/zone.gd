@@ -1,6 +1,6 @@
 class_name Zone
 extends Node3D
-## A spell that stays in the arena: the Ring of Fire or the Ice Wall.
+## A spell that stays in the arena: the Ring of Fire, the Ice Wall or a Snapjaw.
 ## It exists on every machine, but only the server burns, blocks shots and ends it.
 
 const BURN_EVERY := 0.5
@@ -12,6 +12,9 @@ var id := 0
 var power := 1.0
 var _life := 0.0
 var _burn := 0.0
+var _age := 0.0
+var _jaws: Array[Node3D] = []
+var _fed := false
 
 
 func _ready() -> void:
@@ -19,6 +22,8 @@ func _ready() -> void:
 	_life = data.duration * (power if spell == "ice_wall" else 1.0)
 	if spell == "ice_wall":
 		_build_wall(data)
+	elif spell == "snapjaw":
+		_jaws = Plants.snapjaw(self)
 	else:
 		_build_ring(data)
 
@@ -27,10 +32,13 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
 	_life -= delta
+	_age += delta
 	if _life <= 0.0:
 		game.server_remove_zone(id)
 	elif spell == "fire_ring":
 		_burn_things(delta)
+	elif spell == "snapjaw" and not _fed and _age > Spells.DATA.snapjaw.wakes:
+		_look_for_food()
 
 
 func _burn_things(delta: float) -> void:
@@ -42,25 +50,35 @@ func _burn_things(delta: float) -> void:
 	for enemy in game.foes_of(caster):
 		if enemy.global_position.distance_to(global_position) < data.radius:
 			_burn = BURN_EVERY
-			game._server_damage(enemy, data.damage * BURN_EVERY * power, power > 1.25)
+			game._server_damage(enemy, data.damage * BURN_EVERY * power, power > 1.25, game.players.get(caster))
+
+
+func _look_for_food() -> void:
+	var data: Dictionary = Spells.DATA.snapjaw
+	for foe in game.foes_of(caster):
+		var gap := foe.global_position - global_position
+		if Vector2(gap.x, gap.z).length() < data.radius and absf(gap.y) < 0.6:
+			foe.root_time = data.hold * power
+			_life = foe.root_time
+			game.server_bite(self, foe)
+			return
+
+
+## Runs on every machine.
+func bite(where: Vector3) -> void:
+	_fed = true
+	global_position = where
+	for jaw in _jaws:
+		jaw.create_tween().tween_property(jaw, "rotation:z", Plants.SHUT, 0.09)
 
 
 func _build_ring(data: Dictionary) -> void:
-	for layer: Array in [[Color(1.0, 0.35, 0.05), 0.2, 150], [Color(1.0, 0.8, 0.25), 0.11, 90]]:
-		var flames := Effects._particles(layer[0], layer[1])
-		flames.amount = layer[2]
-		flames.lifetime = 0.7
-		flames.preprocess = 0.3
-		flames.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
-		flames.emission_ring_axis = Vector3.UP
-		flames.emission_ring_height = 0.1
-		flames.emission_ring_radius = data.radius
+	for layer: Array in [[SpellLooks.FIRE, 0.26, 130], [SpellLooks.SMOKE, 0.3, 26]]:
+		var smoke: bool = layer[0] == SpellLooks.SMOKE
+		var flames := SpellLooks._spray(SpellLooks._ball() if smoke else SpellLooks._tongue(), layer[0], layer[2], 1.3 if smoke else 0.65, layer[1], 1.0, 2.6, Vector3.ZERO, smoke)
+		SpellLooks._circle(flames, data.radius, 12.0)
 		flames.emission_ring_inner_radius = data.radius - 0.25
-		flames.direction = Vector3.UP
-		flames.spread = 12.0
-		flames.gravity = Vector3.ZERO
-		flames.initial_velocity_min = 1.2
-		flames.initial_velocity_max = 2.8
+		flames.preprocess = 0.3
 		add_child(flames)
 	var light := OmniLight3D.new()
 	light.position.y = 1.0

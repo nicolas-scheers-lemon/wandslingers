@@ -4,9 +4,12 @@ extends Node3D
 
 const BOT_ID := 2
 const MOST_MAGES := 4
-const WINS_NEEDED := 3
+const WINS_NEEDED := 2
 const MANA_REGEN := 12.0
+const ITEM_RETURN := 10.0  # mana it takes a rune shield to send back a shot from an item
 const CAST_COOLDOWN := 0.3
+const CLASH_REACH := 0.6  # how wide shots may pass and still clash, on top of their own sizes: hands are never quite in line
+const CLASH_EVEN := 0.08  # drawings closer than this are as good as each other
 const SPLASH_SHARE := 0.5  # what a landing right beside a mage does, compared with a hit
 ## A click with no spell ready. "every" is the seconds in between.
 const SLAP := {"damage": 6.0, "reach": 2.1, "knock": 7.0, "every": 0.6}
@@ -16,9 +19,12 @@ const ARENAS: Array[Dictionary] = [
 	{"name": "Moon Ring", "scene": preload("res://scenes/arena.tscn")},
 	{"name": "Witchwood", "scene": preload("res://scenes/witchwood.tscn")},
 	{"name": "High Moon", "scene": preload("res://scenes/high_moon.tscn")},
+	{"name": "Rimehold", "scene": preload("res://scenes/rimehold.tscn")},
+	{"name": "Hexenkiez", "scene": preload("res://scenes/hexenkiez.tscn")},
+	{"name": "Spellosseum", "scene": preload("res://scenes/spellosseum.tscn")},
 	{"name": "Wizard's Lair", "scene": preload("res://scenes/lair.tscn")},
 ]
-const LAIR := 3  # the last arena is home, not a place to duel
+const LAIR := 6  # the last arena is home, not a place to duel
 ## Coins. Online duels pay double.
 const ROUND_COINS := 15
 const WIN_COINS := 40
@@ -26,7 +32,7 @@ const LOSS_COINS := 10
 const DUMMY_COINS := 3
 
 ## Three of these are put out each round. Remove a name to leave that wand out of the game.
-var wand_pool: Array = ["fire", "ice", "zap", "earth", "wind", "shadow"]
+var wand_pool: Array = ["fire", "ice", "zap", "earth", "wind", "shadow", "plant"]
 var port := 7777
 var players := {}  # peer id -> Player
 var scores := {}  # peer id -> rounds won
@@ -39,7 +45,7 @@ var in_lair := false
 ## While friends are over: peer id -> their "outfit", "loadout" and "look", the host first. Empty when you are alone.
 var company := {}
 var addresses := PackedStringArray()  # your own, for a friend to write down
-var training := false  # all six wands on stands, dummies, and nobody dies
+var training := false  # all seven wands on stands, dummies, and nobody dies
 var profile := Profile.new()
 
 var _arena_shown := LAIR
@@ -64,6 +70,7 @@ var _session := 0  # bumped on leave/restart so stale timers do nothing
 @onready var arena: Arena = $Arena
 @onready var keeper: LairKeeper = LairKeeper.new()
 @onready var items: ItemRules = ItemRules.new()
+@onready var footprints: Footprints = Footprints.new()
 @onready var effects: Node3D = $Effects
 @onready var sounds: Sounds = $Sounds
 
@@ -75,6 +82,10 @@ func _ready() -> void:
 	items.game = self
 	items.name = "Items"  # the same on every machine, or they could not call each other
 	add_child(items)
+	Thrift.apply(arena)
+	footprints.game = self
+	footprints.name = "Footprints"
+	add_child(footprints)
 	hud.leave_pressed.connect(leave.bind(""))
 	multiplayer.connected_to_server.connect(func() -> void: _arrive.rpc_id(1, profile.loadout, profile.outfit))
 	# Deferred: replacing the connection while the engine is still handling its signal crashes it.
@@ -467,7 +478,7 @@ func practice(where := arena_choice) -> void:
 	_server_new_round()
 
 
-## Witchwood without scores: all six wands and one dummy.
+## Witchwood without scores: all seven wands and one dummy.
 func test_wands() -> void:
 	_loadouts = {1: profile.loadout.duplicate()}
 	_start_match([1, BOT_ID], true, 1, true, {1: profile.outfit})
@@ -545,6 +556,7 @@ func _show_arena(index: int) -> void:
 	arena.queue_free()
 	arena = ARENAS[index].scene.instantiate()
 	add_child(arena)
+	Thrift.apply(arena)
 	sounds.play_music(arena.tune)
 	_place_stands(arena.stands)
 
@@ -647,6 +659,7 @@ func _clear_world() -> void:
 		child.queue_free()
 	_projectiles.clear()
 	_zones.clear()
+	footprints.clear()
 
 
 @rpc("authority", "call_local", "reliable")
@@ -753,6 +766,7 @@ func _prepare_round(new_scores: Dictionary, wands: Array, loadouts: Dictionary, 
 		child.queue_free()
 	_projectiles.clear()
 	_zones.clear()
+	footprints.clear()
 	var i := 0
 	for p: Player in players.values():
 		var spot: Vector3 = arena.spawns[i] if _fighters().size() <= 2 and i < 2 else arena.corners[seats[i] % arena.corners.size()]
@@ -787,6 +801,8 @@ func _end_round(winner: int, new_scores: Dictionary, final: bool) -> void:
 	if final:
 		keeper.refill()
 		pay += WIN_COINS if won else LOSS_COINS
+		if won:
+			profile.win(_arena_shown)
 	earn(pay * (2 if together() else 1))
 	var hero: Player = players.get(winner)
 	if hero:
@@ -882,6 +898,7 @@ func _physics_process(delta: float) -> void:
 	_walk_through_gates()
 	if players.is_empty() or not multiplayer.is_server():
 		return
+	_clash_shots()
 	for p: Player in players.values():
 		if round_active:
 			p.mana = minf(100.0, p.mana + MANA_REGEN * delta * (4.0 if training else 1.0))
@@ -941,6 +958,10 @@ func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> vo
 	var power := Spells.power(accuracy)
 	var critical := Spells.is_critical(accuracy)
 	var from := caster.hand_position()
+	if data.has("creeps"):  # out of the ground in front of your feet
+		from = Vector3(caster.global_position.x, caster.ground_below() + Projectile.ROOTS, caster.global_position.z)
+		if ((target - from) * Vector3(1, 0, 1)).length() < 2.0:
+			target = from - caster.basis.z
 	if data.has("speed"):
 		if from.is_equal_approx(target):
 			target = from - caster.basis.z
@@ -950,6 +971,11 @@ func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> vo
 		_next_zone += 1
 		var place: Vector3 = caster.global_position - caster.basis.z * data.get("ahead", 0.0)
 		place.y = caster.ground_below()
+		if spell == "snapjaw":
+			place = _planting_spot(caster, target, data.reach)
+			for old: Zone in _zones.values():
+				if old.spell == spell and old.caster == id:
+					server_remove_zone(old.id)
 		_spawn_zone.rpc(_next_zone, id, spell, place, caster.rotation.y, power)
 		return
 	match spell:
@@ -968,7 +994,7 @@ func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> vo
 			_show_bolt.rpc(from, to)
 			keeper.smash(to, 0.8)
 			if enemy:
-				_server_damage(enemy, data.damage * power, critical)
+				_server_damage(enemy, data.damage * power, critical, caster)
 		"shield":
 			caster.shield = data.absorb * power
 			caster.shield_time = data.duration
@@ -989,6 +1015,9 @@ func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> vo
 		"cloak":
 			_show_burst.rpc(caster.chest_position(), spell, 1.1)
 			caster.cloak_time = data.duration * power
+		"briar":
+			caster.briar_time = data.duration * power
+			_show_burst.rpc(caster.chest_position(), spell, 1.0)
 		"quake":
 			_show_quake.rpc(caster.global_position)
 			keeper.smash(caster.global_position, data.radius)
@@ -998,14 +1027,17 @@ func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> vo
 						and absf(enemy.global_position.y - caster.global_position.y) < 2.0 and not enemy.is_airborne() and enemy.armor_time <= 0.0:
 					enemy.slow_time = maxf(enemy.slow_time, data.slow * power)
 					_push.rpc(enemy.peer_id, Vector3.UP * 5.5)
-					_server_damage(enemy, data.damage * power, critical)
+					_server_damage(enemy, data.damage * power, critical, caster)
 		"swap":
 			var enemy := foe_ahead(caster)
 			if enemy:
+				caster.root_time = 0.0
+				enemy.root_time = 0.0
 				_trade_places.rpc(id, enemy.global_position, enemy.peer_id, caster.global_position)
-		"heal":
-			caster.health = minf(100.0, caster.health + data.amount * power)
-			_show_burst.rpc(caster.chest_position(), spell, 1.0)
+		"hotfoot":
+			caster.hot_time = data.duration * power
+			caster.hot_power = power
+			_show_burst.rpc(caster.global_position, spell, 1.0)
 		"leap":
 			# Leaping again before you come down adds to the landing.
 			var before: Dictionary = _leaps.get(id, {"power": 0.0, "critical": false})
@@ -1013,6 +1045,7 @@ func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> vo
 			_show_burst.rpc(caster.global_position, spell, 0.7)
 			_push.rpc(id, Vector3.UP * data.lift)
 		"blink":
+			caster.root_time = 0.0  # out of the jaws
 			var step: Vector3 = (target - caster.global_position).limit_length(Spells.blink_distance(accuracy))
 			_do_blink.rpc(id, caster.global_position + step)
 
@@ -1046,7 +1079,7 @@ func server_slap(id: int) -> void:
 	if target:
 		if target.armor_time <= 0.0:
 			_push.rpc(target.peer_id, ahead * SLAP.knock + Vector3.UP * 1.5)
-		_server_damage(target, SLAP.damage)
+		_server_damage(target, SLAP.damage, false, p)
 
 
 func server_shoot(id: int, shot: String, from: Vector3, target: Vector3, accuracy: float) -> void:
@@ -1057,6 +1090,8 @@ func server_shoot(id: int, shot: String, from: Vector3, target: Vector3, accurac
 ## Starting velocity for a shot. Arcing ones are thrown high enough to come down on the target.
 func _launch(spell: String, from: Vector3, target: Vector3) -> Vector3:
 	var data := Items.shot(spell)
+	if data.has("creeps"):
+		target.y = from.y
 	if not data.has("gravity"):
 		return (target - from).normalized() * data.speed
 	var flight := clampf(from.distance_to(target) / data.speed, 0.05, 2.0)
@@ -1079,7 +1114,7 @@ func _watch_leap(id: int) -> void:
 		for foe in foes_of(id):
 			var near: float = 1.0 - maxf(0.0, foe.distance_to_segment(where, where)) / data.splash
 			if near > 0.0 and _open_between(where + Vector3.UP * 0.5, foe.chest_position()):
-				_server_damage(foe, data.damage * leap.power * near, leap.critical)
+				_server_damage(foe, data.damage * leap.power * near, leap.critical, p)
 	if Time.get_ticks_msec() / 1000.0 > leap.until:
 		_leaps.erase(id)
 
@@ -1099,12 +1134,26 @@ func _blow_away(caster: Player) -> void:
 		_push.rpc(foe.peer_id, away * data.knock + Vector3.UP * 3.0)
 
 
-## Rune Shield: the shot flies back at whoever cast it.
-func server_deflect(projectile: Projectile, by: Player) -> void:
+## Rune Shield: the shot flies back at whoever cast it, for the mana it cost them. Too little left? Then the shield
+## breaks, and this returns false.
+func server_deflect(projectile: Projectile, by: Player) -> bool:
+	var price: float = Items.shot(projectile.spell).get("mana", ITEM_RETURN)
+	if by.mana < price:
+		by.rune_time = 0.0
+		_show_runes_break.rpc(by.chest_position())
+		return false
+	by.mana -= price
 	var from := projectile.global_position
 	var owner_mage: Player = players.get(projectile.caster)
 	if owner_mage:
 		_deflect_projectile.rpc(projectile.id, by.peer_id, from, _launch(projectile.spell, from, owner_mage.chest_position()))
+	return true
+
+
+@rpc("authority", "call_local", "reliable")
+func _show_runes_break(where: Vector3) -> void:
+	Effects.burst(effects, where, Spells.DATA.rune_shield.color, 1.2)
+	sounds.play_at("smash", where)
 
 
 ## The stand holding a wand within reach, or -1.
@@ -1145,6 +1194,31 @@ func request_slot(slot: int) -> void:
 		_switch_slot.rpc(_sender(), slot)
 
 
+## Where you aim, or against whatever is in the way, and then down to the ground.
+func _planting_spot(caster: Player, target: Vector3, reach: float) -> Vector3:
+	var from := caster.chest_position()
+	var to := from + (target - from).limit_length(reach)
+	var space := get_world_3d().direct_space_state
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 1))
+	if hit:
+		to = hit.position + hit.normal * 0.4
+	to = arena.confine(to)  # not off a cliff
+	var ground := space.intersect_ray(PhysicsRayQueryParameters3D.create(to, to + Vector3.DOWN * 40.0, 1))
+	return ground.position if ground else Vector3(to.x, caster.ground_below(), to.z)
+
+
+func server_bite(zone: Zone, foe: Player) -> void:
+	_show_bite.rpc(zone.id, foe.global_position)
+	_server_damage(foe, Spells.DATA.snapjaw.damage * zone.power, zone.power > 1.25, players.get(zone.caster))
+
+
+@rpc("authority", "call_local", "reliable")
+func _show_bite(id: int, where: Vector3) -> void:
+	if is_instance_valid(_zones.get(id)):
+		_zones[id].bite(where)
+		sounds.play_at("snap", where + Vector3.UP * 0.5)
+
+
 func server_remove_zone(id: int) -> void:
 	if _zones.has(id):
 		_remove_zone.rpc(id)
@@ -1155,6 +1229,38 @@ func server_burn_projectiles(owner_id: int, centre: Vector3, radius: float) -> v
 		if is_instance_valid(p) and p.caster != owner_id and p.global_position.distance_to(centre) < radius:
 			_show_burst.rpc(p.global_position, p.spell, 0.5)
 			_remove_projectile.rpc(p.id)
+
+
+## Shots from different mages that meet in the air: the better drawing flies on, and equals take each other out.
+func _clash_shots() -> void:
+	var flying := _projectiles.values().filter(func(p: Variant) -> bool: return is_instance_valid(p) and not p.is_queued_for_deletion())
+	for i in flying.size():
+		for j in i:
+			var a: Projectile = flying[i]
+			var b: Projectile = flying[j]
+			if a.caster == b.caster or Items.shot(a.spell).has("creeps") or Items.shot(b.spell).has("creeps") or not _projectiles.has(a.id) or not _projectiles.has(b.id):
+				continue
+			# Both moved during the last step, so look for the moment in it when they were closest.
+			var apart := a.before - b.before
+			var change := a.global_position - b.global_position - apart
+			var when := clampf(-apart.dot(change) / maxf(change.length_squared(), 0.0001), 0.0, 1.0)
+			var reach: float = Items.shot(a.spell).get("size", 0.3) + Items.shot(b.spell).get("size", 0.3) + CLASH_REACH
+			if (apart + change * when).length() > reach:
+				continue
+			var at_a := a.before.lerp(a.global_position, when)
+			var at_b := b.before.lerp(b.global_position, when)
+			if not _open_between(at_a, at_b):
+				continue
+			var better := a.strength() - b.strength()
+			var losers: Array[Projectile] = [a, b]
+			if absf(better) >= CLASH_EVEN:
+				losers.erase(a if better > 0.0 else b)
+			_show_clash.rpc((at_a + at_b) / 2.0, a.spell, b.spell, losers.size() == 2)
+			for loser in losers:
+				if loser.spell == "bomb":
+					server_projectile_hit(loser, at_a if loser == a else at_b, null)
+				else:
+					_remove_projectile.rpc(loser.id)
 
 
 func server_projectile_hit(projectile: Projectile, where: Vector3, direct: Player) -> void:
@@ -1172,6 +1278,8 @@ func server_projectile_hit(projectile: Projectile, where: Vector3, direct: Playe
 		hurt[direct] = data.damage * power
 		if data.has("slow") and direct.shield <= 0.0:
 			direct.slow_time = data.slow
+		if data.has("pins") and direct.shield <= 0.0 and direct.armor_time <= 0.0:
+			direct.root_time = maxf(direct.root_time, data.pins)
 		if data.has("knock") and direct.armor_time <= 0.0:
 			var away := (projectile.velocity * Vector3(1, 0, 1)).normalized()
 			_push.rpc(direct.peer_id, away * data.knock * sqrt(power) + Vector3.UP * minf(3.0, data.knock))
@@ -1185,13 +1293,17 @@ func server_projectile_hit(projectile: Projectile, where: Vector3, direct: Playe
 		var near: float = 1.0 - maxf(0.0, foe.distance_to_segment(where, where)) / data.splash
 		if foe != direct and near > 0.0 and _open_between(blast, foe.chest_position()):
 			hurt[foe] = data.damage * power * SPLASH_SHARE * near
+	if spell == "fireball":
+		for zone: Zone in _zones.values():
+			if zone.spell == "snapjaw" and zone.global_position.distance_to(where) < data.splash:
+				server_remove_zone(zone.id)
 	keeper.smash(where, data.splash * 0.6)
 	_remove_projectile.rpc(projectile.id)
 	_show_burst.rpc(where, spell, data.get("burst", data.splash * 0.6))
 	for target: Player in hurt:
 		var before := target.health
-		_server_damage(target, hurt[target], Spells.is_critical(projectile.accuracy))
-		if data.has("leech") and owner_mage and target.health < before:
+		_server_damage(target, hurt[target], Spells.is_critical(projectile.accuracy), owner_mage)
+		if data.has("leech") and owner_mage and not owner_mage.down and target.health < before:
 			owner_mage.health = minf(100.0, owner_mage.health + (before - target.health) * data.leech)
 			_show_burst.rpc(owner_mage.chest_position(), "heal", 0.6)
 
@@ -1200,17 +1312,23 @@ func _open_between(from: Vector3, to: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 1)).is_empty()
 
 
-func _server_damage(target: Player, amount: float, critical := false) -> void:
+## "by" is whoever did it, who may prick themselves on a Briar Coat.
+func _server_damage(target: Player, amount: float, critical := false, by: Player = null) -> void:
 	if not round_active:
 		return
 	target.cloak_time = 0.0
 	if target.armor_time > 0.0:
 		amount *= 0.5
+	var back: float = amount * Spells.DATA.briar.share if target.briar_time > 0.0 else 0.0
+	amount -= back
 	var absorbed := minf(target.shield, amount)
 	target.shield -= absorbed
 	target.health = maxf(0.0, target.health - (amount - absorbed))
 	_show_damage.rpc(target.peer_id, amount - absorbed, critical)
 	if target.health > 0.0:
+		if back > 0.0 and by and by != target:
+			_show_burst.rpc(by.chest_position(), "briar", 0.5)
+			_server_damage(by, back)
 		return
 	if training:
 		target.health = 100.0
@@ -1290,7 +1408,7 @@ func _push(id: int, force: Vector3) -> void:
 func _trade_places(a: int, a_to: Vector3, b: int, b_to: Vector3) -> void:
 	for move: Array in [[a, a_to], [b, b_to]]:
 		var p: Player = players.get(move[0])
-		Effects.burst(effects, move[1] + Vector3.UP, Spells.DATA.swap.color, 1.0)
+		SpellLooks.impact(effects, move[1] + Vector3.UP, "swap", 1.0)
 		sounds.play_at("swap", move[1] + Vector3.UP)
 		if p:
 			p.jump_to(move[1])
@@ -1321,6 +1439,8 @@ func _show_slap(id: int, target: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _show_quake(where: Vector3) -> void:
 	Effects.shockwave(effects, where, Spells.DATA.quake.color, Spells.DATA.quake.radius)
+	SpellLooks.erupt(effects, where, Spells.DATA.quake.radius * 0.35)
+	SpellLooks.erupt(effects, where, Spells.DATA.quake.radius * 0.75)
 	sounds.play_at("quake", where)
 
 
@@ -1363,8 +1483,10 @@ func _remove_zone(id: int) -> void:
 	_zones.erase(id)
 	if is_instance_valid(z):
 		if z.spell == "ice_wall":
-			Effects.burst(effects, z.global_position + Vector3.UP * 1.2, Spells.DATA.ice_wall.color, 1.6)
+			SpellLooks.impact(effects, z.global_position + Vector3.UP * 1.2, "ice_wall", 1.6)
 			sounds.play_at("hit_ice", z.global_position + Vector3.UP)
+		elif z.spell == "snapjaw":
+			SpellLooks.impact(effects, z.global_position + Vector3.UP * 0.4, "snapjaw", 0.8)
 		z.queue_free()
 
 
@@ -1393,15 +1515,23 @@ func _remove_projectile(id: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _show_burst(where: Vector3, spell: String, radius: float) -> void:
 	var data := Items.shot(spell)
-	Effects.burst(effects, where, data.color, radius)
+	SpellLooks.impact(effects, where, spell, radius)
 	# Fire and ice bursts are impacts; shield and heal bursts are the spell itself.
 	sounds.play_at(data.get("hit_sound", "hit_" + spell) if data.has("speed") else spell, where)
 
 
 @rpc("authority", "call_local", "reliable")
+func _show_clash(where: Vector3, a: String, b: String, even: bool) -> void:
+	for spell: String in [a, b]:
+		Effects.burst(effects, where, Items.shot(spell).color * 0.8, 1.0 if even else 0.6)
+	Effects.sparks(effects, where, Items.shot(a).color, Items.shot(b).color, 26 if even else 16)
+	sounds.play_at("clash", where)
+
+
+@rpc("authority", "call_local", "reliable")
 func _show_bolt(from: Vector3, to: Vector3) -> void:
 	Effects.bolt(effects, from, to, Spells.DATA.lightning.color)
-	Effects.burst(effects, to, Spells.DATA.lightning.color, 0.6)
+	SpellLooks.twinkle(effects, to, Spells.DATA.lightning.color, 0.9)
 	sounds.play_at("lightning", from)
 
 
@@ -1410,11 +1540,11 @@ func _do_blink(id: int, target: Vector3) -> void:
 	var p: Player = players.get(id)
 	if p == null:
 		return
-	Effects.burst(effects, p.chest_position(), Spells.DATA.blink.color, 0.9)
+	SpellLooks.impact(effects, p.chest_position(), "blink", 0.9)
 	sounds.play_at("blink", p.chest_position())
 	if p.is_multiplayer_authority():
 		p.blink_to(target)
-	Effects.burst(effects, target + Vector3.UP, Spells.DATA.blink.color, 0.9)
+	SpellLooks.impact(effects, target + Vector3.UP, "blink", 0.9)
 
 
 @rpc("authority", "call_local", "reliable")

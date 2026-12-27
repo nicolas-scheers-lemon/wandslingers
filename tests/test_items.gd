@@ -14,7 +14,7 @@ func _initialize() -> void:
 	root.add_child(game)
 	await process_frame
 	_check("no items at home", game.items.spots.is_empty() and game.local_player().item == "")
-	for where in [0, 1, 2]:
+	for where in [0, 1, 3, 4, 2]:
 		await _start(where)
 		var arena: String = Game.ARENAS[where].name
 		var spots := game.items.spots

@@ -32,9 +32,11 @@ var _turning: Tween
 var _leaning: Tween
 var _filter: ShaderMaterial
 
+@onready var _picture: Picture = game.get_node("LoFi")
+
 
 func _ready() -> void:
-	_filter = game.get_node("LoFi/Filter").material
+	_filter = _picture.filter
 	for i in _names.size():
 		_papers.append(_print(i, 0))
 		_papers.append(_print(i, 1))
@@ -124,6 +126,7 @@ func _lean(to: Transform3D, sharp: float) -> void:
 
 ## The pages already have big pixels. Squeezing those through the ones of the screen would garble them.
 func _sharpen(amount: float) -> void:
+	_picture.set_sharp(amount > 0.0)
 	_filter.set_shader_parameter("page_rows", lerpf(300.0, maxf(900.0, get_window().size.y if is_inside_tree() else 0.0), amount))
 	if amount == 0.0:
 		_filter.set_shader_parameter("corners", PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]))
@@ -263,7 +266,7 @@ func _bind() -> void:
 			_box(gold, Vector3(x * (PAGE.x + 0.02), 0.014, z * (PAGE.y / 2.0 + 0.01)), Vector3(0.12, 0.035, 0.12))
 	for i in _names.size():
 		var cloth := _matte(Wands.DATA[_names[i]].color.darkened(0.15))
-		_ribbons.append(_box(cloth, Vector3((i - 3) * 0.24, THICK - 0.01, 0), Vector3(0.09, 0.006, 0.2)))
+		_ribbons.append(_box(cloth, Vector3((i - (_names.size() - 1) / 2.0) * 0.24, THICK - 0.01, 0), Vector3(0.09, 0.006, 0.2)))
 
 
 func _box(material: Material, where: Vector3, size: Vector3) -> MeshInstance3D:
@@ -306,7 +309,7 @@ func _print(index: int, side: int) -> ShaderMaterial:
 			_spell(page, spells[1], 164)
 	elif wand == "":
 		_write(page, "How to cast", 2, INK, Rect2(26, 20, wide - 44, 24))
-		_write(page, "Hold the left mouse button and draw the shape, then let go.\n\nAttacks and tricks wait on your wand. Aim and click to let them loose.\n\nDefences need no click. They work the moment you finish drawing.\n\nDraw with care: a neat shape is stronger, and a very neat one flares up for half as much again.\n\nA click with nothing ready is a slap round the ears.\n\nYour mana comes back by itself.", 1, INK, Rect2(26, 50, wide - 48, 220))
+		_write(page, "Hold the left mouse button and draw the shape, then let go.\n\nAttacks and tricks wait on your wand. Aim and click to let them loose.\n\nDefences need no click. They work the moment you finish drawing.\n\nDraw with care: a neat shape is stronger, and a very neat one flares up for half as much again. When two shots meet, the neater one flies on.\n\nA click with nothing ready is a slap round the ears.\n\nYour mana comes back by itself.", 1, INK, Rect2(26, 50, wide - 48, 220))
 	else:
 		_spell(page, spells[1], 24)
 		_spell(page, spells[2], 160)

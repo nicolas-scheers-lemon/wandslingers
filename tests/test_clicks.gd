@@ -76,7 +76,7 @@ func _initialize() -> void:
 		await create_timer(0.05).timeout
 		if _glowing() != []:
 			dark.append(id)
-	_check("all six defences cast when drawn %s" % [defences], defences.size() == 6)
+	_check("all seven defences cast when drawn %s" % [defences], defences.size() == 7)
 	_check("no other spell casts before the click %s" % [early], early.is_empty())
 	_check("the click casts all the others %s" % [stuck], stuck.is_empty())
 	_check("only a loaded spell glows in the sidebar %s" % [dark], dark.is_empty())

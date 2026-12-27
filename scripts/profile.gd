@@ -2,7 +2,7 @@ class_name Profile
 extends RefCounted
 ## What you own: coins, clothes, wands and the two you carry. Kept on this computer between sessions.
 
-const PRICES := {"fire": 100, "ice": 100, "zap": 100, "earth": 130, "wind": 130, "shadow": 160}
+const PRICES := {"fire": 100, "ice": 100, "zap": 100, "earth": 130, "wind": 130, "shadow": 160, "plant": 160}
 
 var coins := 0
 var owned: Array[String] = []
@@ -10,6 +10,9 @@ var loadout: Array[String] = ["", ""]  # the wands you take into a duel
 
 var clothes: Array[String] = []  # from the tailor
 var outfit := Outfits.clean({})  # kind -> what you wear
+
+var wins := {}  # arena -> duels won there; see trophies.gd
+var fresh: Array[int] = []  # trophies you have not seen on the shelf yet
 
 var _path: String
 var _saving: bool
@@ -25,6 +28,14 @@ func _init(path := "user://save.cfg", saving := Engine.get_main_loop().get_scrip
 func earn(amount: int) -> void:
 	_load()  # another window of the game may have saved since
 	coins += amount
+	_save()
+
+
+func win(arena: int) -> void:
+	_load()
+	wins[arena] = wins.get(arena, 0) + 1
+	if wins[arena] in [1, Trophies.GOLD_AT]:
+		fresh.append(arena)
 	_save()
 
 
@@ -112,6 +123,12 @@ func _load() -> void:
 	for id: Variant in file.get_value("mage", "clothes", []):
 		if id is String and Outfits.DATA.has(id) and not id in clothes:
 			clothes.append(id)
+	wins.clear()
+	var won: Variant = file.get_value("mage", "wins", {})
+	if won is Dictionary:
+		for arena: Variant in won:
+			if arena is int and arena >= 0 and arena < Game.LAIR and won[arena] is int and won[arena] > 0:
+				wins[arena] = won[arena]
 	outfit = Outfits.clean(file.get_value("mage", "outfit", {}))
 	for kind in Outfits.KINDS:
 		if not outfit[kind] in clothes:
@@ -127,4 +144,5 @@ func _save() -> void:
 	file.set_value("mage", "loadout", loadout)
 	file.set_value("mage", "clothes", clothes)
 	file.set_value("mage", "outfit", outfit)
+	file.set_value("mage", "wins", wins)
 	file.save(_path)

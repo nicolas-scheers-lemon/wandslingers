@@ -6,6 +6,8 @@
 [ext_resource type="Shader" path="res://shaders/lofi.gdshader" id="4"]
 [ext_resource type="Script" path="res://scripts/sounds.gd" id="5"]
 
+[ext_resource type="Script" path="res://scripts/picture.gd" id="6"]
+
 [sub_resource type="ShaderMaterial" id="lofi"]
 shader = ExtResource("4")
 
@@ -27,8 +29,15 @@ script = ExtResource("5")
 
 [node name="LoFi" type="CanvasLayer" parent="."]
 layer = 0
+script = ExtResource("6")
 
-[node name="Filter" type="ColorRect" parent="LoFi"]
+[node name="View" type="SubViewport" parent="LoFi"]
+size = Vector2i(1066, 600)
+size_2d_override_stretch = true
+gui_disable_input = true
+render_target_update_mode = 4
+
+[node name="Filter" type="ColorRect" parent="LoFi/View"]
 material = SubResource("lofi")
 anchors_preset = 15
 anchor_right = 1.0

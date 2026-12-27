@@ -1,0 +1,81 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/spellosseum.gd" id="2"]
+
+[sub_resource type="ProceduralSkyMaterial" id="skymat"]
+sky_top_color = Color(0.03, 0.06, 0.13, 1)
+sky_horizon_color = Color(0.4, 0.32, 0.26, 1)
+ground_bottom_color = Color(0.02, 0.01, 0.05, 1)
+ground_horizon_color = Color(0.4, 0.32, 0.26, 1)
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("skymat")
+
+[sub_resource type="Environment" id="env"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.45, 0.55, 0.85, 1)
+ambient_light_energy = 0.5
+tonemap_mode = 2
+glow_enabled = true
+glow_intensity = 0.8
+fog_enabled = true
+fog_light_color = Color(0.2, 0.19, 0.22, 1)
+fog_density = 0.0085
+fog_sky_affect = 0.2
+
+[sub_resource type="Gradient" id="groundramp"]
+offsets = PackedFloat32Array(0.25, 0.5, 0.75)
+colors = PackedColorArray(0.38, 0.35, 0.42, 1, 0.45, 0.42, 0.48, 1, 0.52, 0.48, 0.52, 1)
+
+[sub_resource type="FastNoiseLite" id="groundnoise"]
+frequency = 0.03
+fractal_octaves = 5
+
+[sub_resource type="NoiseTexture2D" id="groundtex"]
+width = 256
+height = 256
+seamless = true
+color_ramp = SubResource("groundramp")
+noise = SubResource("groundnoise")
+
+[sub_resource type="StandardMaterial3D" id="floormat"]
+albedo_color = Color(1.2, 1.0, 0.74, 1)
+albedo_texture = SubResource("groundtex")
+uv1_triplanar = true
+uv1_scale = Vector3(0.12, 0.12, 0.12)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="floormesh"]
+material = SubResource("floormat")
+top_radius = 110.0
+bottom_radius = 110.0
+height = 2.0
+
+[sub_resource type="CylinderShape3D" id="floorshape"]
+height = 2.0
+radius = 70.0
+
+[node name="Spellosseum" type="Node3D"]
+script = ExtResource("2")
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Moon" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-31, 78, 0)
+light_color = Color(1, 0.84, 0.62, 1)
+light_energy = 1.25
+sky_mode = 1
+shadow_enabled = true
+
+[node name="Floor" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("floormesh")
+
+[node name="Shape" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("floorshape")

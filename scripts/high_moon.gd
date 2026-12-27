@@ -30,8 +30,8 @@ func _init() -> void:
 	prize_spot = Vector3(-19.5, 0, 0)  # behind the saloon
 	corners = [Vector3(-8.5, 0, 13.5), Vector3(9, 0, -13), Vector3(9, 0, 13), Vector3(-8.5, 0, -13.5)]
 	test_stands = []
-	for i in 6:
-		test_stands.append(_on_circle(TAU * (i + 0.5) / 6.0, 3.2))
+	for i in 7:
+		test_stands.append(_on_circle(TAU * (i + 0.5) / 7.0, 3.2))
 
 
 func _build(root: Node3D) -> void:

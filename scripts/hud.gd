@@ -16,6 +16,7 @@ var _leave_button: Button
 var _crosshair: ShapeView
 var _stroke_view: ShapeView
 var _lens: ColorRect  # bends the world, but not what is drawn over it
+var _bend := 0.0  # how round it is right now
 var _hurt: ColorRect
 var _cards := {}
 var _book: VBoxContainer
@@ -24,14 +25,15 @@ var _stroke_tween: Tween
 var _letter: Node3D
 
 @onready var game: Game = get_parent()
+@onready var _picture: Picture = game.get_node("LoFi")
 
 
 func _ready() -> void:
 	_under.layer = -1
-	add_child(_under)
+	_picture.view.add_child(_under)
 	var behind := CanvasLayer.new()
 	behind.layer = -2
-	add_child(behind)
+	_picture.view.add_child(behind)
 	_lens = _full(behind, ColorRect.new())
 	_lens.material = ShaderMaterial.new()
 	_lens.material.shader = preload("res://shaders/lens.gdshader")
@@ -61,20 +63,23 @@ func _process(_delta: float) -> void:
 		_crosshair.scale = Vector2.ONE * 2.2
 
 
-## Only your own eyes are behind the lens; books and slates are read flat.
+## The whole picture is on worn tape, but only your own eyes are behind the round lens: books and slates are read flat.
 func _fit_lens() -> void:
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	_picture.look(camera)
 	var me := game.local_player()
-	_lens.visible = camera != null and me != null and camera == me.camera
-	if _lens.visible:
-		var round_: float = game.sounds.lens()
+	var round_ := 0.0
+	if camera != null and me != null and camera == me.camera:
+		round_ = game.sounds.lens()
 		camera.fov = lerpf(70.0, 120.0, round_)
 		(camera.get_parent() as SpringArm3D).spring_length = 3.6 + 0.67 * round_
-		var noise: float = game.sounds.noise()
-		_lens.visible = round_ > 0.0 or noise > 0.0
+	_bend = move_toward(_bend, round_, get_process_delta_time() * 2.5)
+	var noise: float = game.sounds.noise()
+	_lens.visible = camera != null and (_bend > 0.0 or noise > 0.0)
+	if _lens.visible:
 		_lens.material.set_shader_parameter("noise", noise)
 		var size := get_viewport().get_visible_rect().size
-		_lens.material.set_shader_parameter("angle", atan(tan(deg_to_rad(camera.fov / 2.0)) * size.length() / size.y) * minf(1.0, round_ / 0.6))
+		_lens.material.set_shader_parameter("angle", atan(tan(deg_to_rad(camera.fov / 2.0)) * size.length() / size.y) * minf(1.0, _bend / 0.6))
 
 
 ## On the way to a friend there is no mage to listen to the keys.

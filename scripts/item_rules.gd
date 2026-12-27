@@ -172,6 +172,9 @@ func server_use(id: int, target: Vector3) -> void:
 		_:
 			if from.is_equal_approx(target):
 				target = from - p.basis.z
+			if item == "kebab":  # straight out of your mouth
+				from = p.global_position + Player.HEAD - p.basis.z * 0.5
+				p.health = minf(100.0, p.health + data.amount)
 			game.server_shoot(id, data.shot, from, target, 0.0)
 
 
@@ -234,7 +237,7 @@ func server_open_void(caster: int, where: Vector3, power: float) -> void:
 		if off < data.splash and game._open_between(centre, foe.chest_position()):
 			var out := ((foe.global_position - centre) * Vector3(1, 0, 1)).normalized()
 			game._push.rpc(foe.peer_id, out * 9.0 + Vector3.UP * 6.0)
-			game._server_damage(foe, data.damage * power * lerpf(1.0, 0.4, clampf(off / data.splash, 0.0, 1.0)))
+			game._server_damage(foe, data.damage * power * lerpf(1.0, 0.4, clampf(off / data.splash, 0.0, 1.0)), false, game.players.get(caster))
 
 
 ## Moonstone: where it lands, a piece of the moon comes down a moment later.
@@ -254,7 +257,7 @@ func server_call_moon(caster: int, where: Vector3) -> void:
 		var away := foe.distance_to_segment(where, where + Vector3.UP * 2.0)
 		if away < data.splash:
 			game._push.rpc(foe.peer_id, ((foe.global_position - where) * Vector3(1, 0, 1)).normalized() * 6.0 + Vector3.UP * 4.0)
-			game._server_damage(foe, data.damage * lerpf(1.0, 0.4, clampf(away / data.splash, 0.0, 1.0)))
+			game._server_damage(foe, data.damage * lerpf(1.0, 0.4, clampf(away / data.splash, 0.0, 1.0)), false, game.players.get(caster))
 
 
 # --- Every machine ---

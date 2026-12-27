@@ -69,6 +69,7 @@ func _initialize() -> void:
 	me.is_local = false
 	me.set_physics_process(false)
 	await _walk(Vector3(8.5, 0, 7.2))
+	_check("the cellar lights up for you", game.arena._below and game.arena._snuffed.is_empty())
 	_check("the stairs lead down (%.2f m)" % me.global_position.y, absf(me.global_position.y - Lair.CELLAR) < 0.1)
 	await _walk(Vector3(3, 0, 6))
 	_check("and out into the basement", me.global_position.x < 3.6)
@@ -189,6 +190,7 @@ func _initialize() -> void:
 	await _press("swap")
 	await create_timer(1.1).timeout
 	_check("E leans you over it, at your wand", book.reading and book._camera.current and game.hud.is_busy() and book._names[book._at] == me.wand and not me.model.visible)
+	_check("the picture is sharp while you read", game.get_node("LoFi").sharp)
 	_check("close enough to read, with fine pixels only on the pages", book._camera.global_position.distance_to(book.global_position) < 1.4 and book._filter.get_shader_parameter("page_rows") >= 900.0 and book._filter.get_shader_parameter("corners")[2].x > 0.5)
 	for i in 8:
 		book.turn_to(book._at + 1)
@@ -209,6 +211,7 @@ func _initialize() -> void:
 	_check("it stops at the last wand", book._at == Wands.DATA.size() - 1 and not book._leaf.visible)
 	await _press("swap")
 	await create_timer(0.8).timeout
+	_check("and small again after (%s)" % game.get_node("LoFi").view.size, not game.get_node("LoFi").sharp and game.get_node("LoFi").view.size.y <= Picture.ROWS)
 	_check("E stands you up again, and you stay up", not book.reading and me.camera.current and not game.hud.is_busy() and book._filter.get_shader_parameter("page_rows") == 300.0 and me.model.visible)
 
 	# What shows on the mage itself
@@ -220,7 +223,7 @@ func _initialize() -> void:
 	me.set_process(false)
 	for i in 60:
 		me.model.show_health(0.1, 50.0)
-		me._lights.show_state(0.1, 50.0, 1)
+		me._lights.show_state(0.1, 50.0)
 	var half: float = line.call()
 	_check("half your health burns the robe (%.2f m)" % half, half > 0.8 and half < 1.3)
 	_check("half your mana leaves three of five drops", me._lights._drops[2].visible and not me._lights._drops[3].visible and me._lights._empty[4].visible)
@@ -261,8 +264,8 @@ func _initialize() -> void:
 	me.jump_to(Lair.WORLD_STONE + Vector3(0.3, 0, 1.0))
 	await _use()
 	_check("the stone turns the portal to Witchwood", game.arena_choice == 1 and lair_now.worlds[1].visible and not lair_now.worlds[0].visible)
-	await _use()
-	await _use()
+	for i in Game.LAIR - 1:
+		await _use()
 	_check("and round to where it began", game.arena_choice == 0 and lair_now.worlds[0].visible)
 	await _use()
 	me.jump_to(Vector3(0, 0, -4.8))
@@ -277,21 +280,28 @@ func _initialize() -> void:
 	var bot := game.opponent_of(1)
 	bot.set_physics_process(false)
 	var had := game.profile.coins
-	for i in 3:
+	for i in 2:
 		game.round_active = true
 		game._server_damage(bot, 500.0)
-	_check("winning pays (%d coins)" % (game.profile.coins - had), game.match_over and game.profile.coins - had == 3 * Game.ROUND_COINS + Game.WIN_COINS)
-	_check("stars over the winner", int(game.scores[1]) == 3)
+		if i == 0:
+			await create_timer(0.1).timeout
+			_check("one round is not enough, but it shows in your eyes", not game.match_over and game.local_player().model._eye_fire != null and bot.model._eye_fire == null)
+	_check("winning pays (%d coins)" % (game.profile.coins - had), game.match_over and game.profile.coins - had == 2 * Game.ROUND_COINS + Game.WIN_COINS)
+	await create_timer(0.1).timeout
+	_check("two rounds win it, and your eyes blaze", int(game.scores[1]) == 2 and game.local_player().model._wins == 2)
 	await create_timer(1.6).timeout
 	_check("two portals open after the duel", game._gates.size() == 2)
+	_check("and Witchwood goes in the book of wins", game.profile.wins == {1: 1} and game.profile.fresh == [1] and Profile.new(SAVE, true).wins == {1: 1})
 	me = game.local_player()
 	me.jump_to(game._gates[1].where + Vector3.UP * 0.1)
 	await create_timer(0.3).timeout
 	_check("one starts a rematch", not game.match_over and game._gates.is_empty() and int(game.scores[1]) == 0)
+	await create_timer(0.1).timeout
+	_check("with ordinary eyes again", game.local_player().model._eye_fire == null)
 	await create_timer(2.2).timeout
 	bot = game.opponent_of(1)
 	bot.set_physics_process(false)
-	for i in 3:
+	for i in 2:
 		game.round_active = true
 		game._server_damage(bot, 500.0)
 	await create_timer(1.6).timeout

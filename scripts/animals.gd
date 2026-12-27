@@ -243,11 +243,40 @@ static func _eyes(head: Node3D, color: Color, where: Vector3, size: float, skin:
 		var eye := _pivot(head, Vector3(where.x * side, where.y, where.z), Vector3(0, side * -6, 0))
 		_put(eye, _ball(r), white, Vector3.ZERO)
 		_put(eye, _ball(r * 0.88), iris, Vector3(0, 0, -r * 0.3), Vector3.ZERO, Vector3(1, 1, 0.84))
-		_put(eye, _ball(r * 0.75), black, Vector3(0, 0, -r * 0.5), Vector3.ZERO, Vector3(1, 1, 0.8) * pupil)
+		var hole := _put(eye, _ball(r * 0.75), black, Vector3(0, 0, -r * 0.5), Vector3.ZERO, Vector3(1, 1, 0.8) * pupil)
+		eye.name = "Eye%d" % int(side)
+		eye.set_meta("pupil", hole)
 		# Sagging skin: a heavy rim above, bags below, and one side more tired than the other.
 		_put(eye, _ball(r * 0.95), skin, Vector3(0, r * 0.34, r * 0.24), Vector3(-14, 0, side * -8), Vector3(1.12, 0.86, 0.95))
 		for fold in 2:
 			_put(eye, _ball(r * (0.74 - 0.12 * fold)), skin, Vector3(side * r * 0.1, -r * (0.74 + 0.3 * fold), -r * (0.2 - 0.06 * fold)), Vector3(0, 0, side * (9 + fold * 5)), Vector3(1.05, 0.38, 0.95))
+
+
+## Eyes that burn from within: no pupils, and sparks trail away. Returns what glows, to fan it.
+static func light_eyes(head: Node3D, kind: String) -> StandardMaterial3D:
+	var own: Color = DATA[kind].eye
+	var color := Color.from_hsv(own.h, clampf(own.s * 1.1, 0.35, 0.9), 1.0)
+	var fire := Effects.glow(color)
+	for side: int in [-1, 1]:
+		var eye := head.get_node_or_null("Eye%d" % side) as Node3D
+		if eye == null:
+			continue
+		var hole: MeshInstance3D = eye.get_meta("pupil")
+		eye.get_child(0).material_override = fire
+		eye.get_child(1).material_override = fire
+		hole.hide()
+		var sparks := Effects._particles(color, 0.035)
+		sparks.name = "Sparks"
+		sparks.amount = 18
+		sparks.lifetime = 0.8
+		sparks.direction = Vector3(side, 0.35, 0.25)
+		sparks.spread = 18.0
+		sparks.initial_velocity_min = 0.35
+		sparks.initial_velocity_max = 0.75
+		sparks.gravity = Vector3(0, 1.3, 0)
+		sparks.position = Vector3(side * 0.09, 0.02, -0.03)
+		eye.add_child(sparks)
+	return fire
 
 
 static func _rope(parent: Node3D, fur: Material, points: Array, sizes: Array) -> void:

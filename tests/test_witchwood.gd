@@ -80,7 +80,7 @@ func _initialize() -> void:
 	await create_timer(2.4).timeout
 	var out := game.stands.map(func(s: WandStand) -> String: return s.wand)
 	out.sort()
-	_check("all six wands are out", out == ["earth", "fire", "ice", "shadow", "wind", "zap"])
+	_check("all seven wands are out", out == ["earth", "fire", "ice", "plant", "shadow", "wind", "zap"])
 	var got := {}
 	for i in 6:
 		me.jump_to(game.stands[i].global_position)

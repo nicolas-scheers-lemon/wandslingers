@@ -5,9 +5,11 @@ extends CharacterBody3D
 const SPEED := 6.5
 const JUMP := 6.5
 ## Timers the server counts down and copies to everyone.
-const TIMERS: Array[String] = ["slow_time", "haste_time", "armor_time", "rune_time", "whirl_time", "cloak_time", "small_time"]
+const TIMERS: Array[String] = ["slow_time", "haste_time", "armor_time", "rune_time", "whirl_time", "cloak_time", "small_time", "briar_time", "root_time", "hot_time"]
 const GRAVITY := 16.0
 const EYES := Vector3(0, 1.7, 0)  # where the camera turns
+const HEAD := Vector3(0, 1.55, 0)
+const LOOK_UP := 1.15  # how far you can look up, in radians: enough to see the top of a tower from its foot
 const MOUSE_SENSITIVITY := 0.0025
 const TAP_LENGTH := 12.0
 ## With a spell loaded, a press shorter than this fires it however far the mouse moved.
@@ -33,10 +35,14 @@ var slow_time := 0.0
 var haste_time := 0.0
 var armor_time := 0.0  # stone skin: half damage, cannot be shoved
 var rune_time := 0.0  # rune shield: sends shots back
+var hot_time := 0.0  # Hotfoot: your steps burn
+var hot_power := 1.0
 var whirl_time := 0.0  # whirlwind: leaps, floats down and shoves mages away
 var _landing: MeshInstance3D
 var _lost_for := 0.0  # how long the mage at this machine has not been able to see this one
 var cloak_time := 0.0  # shade cloak: unseen
+var briar_time := 0.0  # briar coat: a third of every hit goes back
+var root_time := 0.0  # held by a snapjaw
 var down := false  # out of this round
 var small_time := 0.0  # shrunk by a mushroom: harder to hit
 var item := ""  # what the free hand holds; see items.gd
@@ -79,6 +85,8 @@ var _bot_path_age := 0.0
 var _bot_step := Vector3.ZERO
 var _bot_was := Vector3.ZERO
 var _bot_stuck := 0.0
+var _bot_spot := Vector3.INF  # from where it can see a rival it cannot walk to
+var _bot_spot_age := 0.0
 var _bot_move := Vector3.ZERO
 
 @onready var pivot: Node3D = $CameraPivot
@@ -236,7 +244,7 @@ func _process(delta: float) -> void:
 	model.scale = Vector3.ONE * lerpf(model.scale.x, body_size(), minf(1.0, delta * 9.0))
 	model.set_ghostly(cloak_time > 0.0 and is_local)
 	$Shield.visible = shield > 0.0 and not hidden
-	_auras.show_for(armor_time > 0.0 and not hidden, whirl_time > 0.0 and not hidden, rune_time > 0.0 and not hidden)
+	_auras.show_for(armor_time > 0.0 and not hidden, whirl_time > 0.0 and not hidden, rune_time > 0.0 and not hidden, briar_time > 0.0 and not hidden, hot_time > 0.0 and not hidden)
 	_show_lights(delta, hidden)
 	if _tome:
 		_tome.show_state(delta, tome_open and not hidden and not down, tome_read, tome_rune)
@@ -248,7 +256,8 @@ func _process(delta: float) -> void:
 ## Health shows on the clothes, mana only while some is missing.
 func _show_lights(delta: float, hidden: bool) -> void:
 	_lights.visible = not hidden
-	_lights.show_state(delta, mana if is_local and mana < 99.5 else -1.0, 0 if game.training else int(game.scores.get(peer_id, 0)))
+	_lights.show_state(delta, mana if is_local and mana < 99.5 else -1.0)
+	model.show_wins(delta, 0 if game.training else int(game.scores.get(peer_id, 0)))
 	model.show_health(delta, health)
 
 
@@ -407,7 +416,7 @@ func switch_to(new_slot: int) -> void:
 
 
 func _move(direction: Vector3, delta: float) -> void:
-	var speed := SPEED * (0.5 if slow_time > 0.0 else 1.0) * (Spells.DATA.skate.boost if haste_time > 0.0 else 1.0) * (0.6 if drawing else 1.0)
+	var speed := SPEED * (0.5 if slow_time > 0.0 else 1.0) * (Spells.DATA.skate.boost if haste_time > 0.0 else Spells.DATA.hotfoot.boost if hot_time > 0.0 else 1.0) * (0.6 if drawing else 1.0) * (0.0 if root_time > 0.0 else 1.0)
 	var target := direction * speed
 	target += _shove
 	_shove = _shove.lerp(Vector3.ZERO, minf(1.0, delta * 4.0))
@@ -421,6 +430,8 @@ func _move(direction: Vector3, delta: float) -> void:
 
 
 func jump() -> void:
+	if root_time > 0.0:
+		return
 	if is_on_floor():
 		velocity.y = Spells.DATA.whirlwind.jump if whirl_time > 0.0 else JUMP
 	elif item == "boots" and item_left > _hops_asked:
@@ -512,7 +523,7 @@ func _look(motion: Vector2) -> void:
 		pivot.rotation.y -= motion.x * MOUSE_SENSITIVITY
 	else:
 		rotate_y(-motion.x * MOUSE_SENSITIVITY)
-	pivot.rotation.x = clampf(pivot.rotation.x - motion.y * MOUSE_SENSITIVITY, -1.1, 0.7)
+	pivot.rotation.x = clampf(pivot.rotation.x - motion.y * MOUSE_SENSITIVITY, -1.1, LOOK_UP)
 
 
 func cancel_stroke() -> void:
@@ -719,7 +730,11 @@ func _bot_think(delta: float) -> void:
 		_go_home(delta)
 		return
 	_bot_turn -= delta
-	var sees := _can_see(_bot_sees + Vector3.UP)
+	var part := Vector3.UP  # what it aims at: your chest, or your head if that is all that shows over a wall
+	var sees := _can_see(_bot_sees + part)
+	if not sees:
+		part = HEAD
+		sees = _can_see(_bot_sees + part)
 	var goal := game.nearest_wand(global_position) if wand == "" else -1
 	if goal >= 0:
 		# Fetch a wand first, throwing magic bolts on the way.
@@ -735,11 +750,11 @@ func _bot_think(delta: float) -> void:
 		if global_position.distance_to(spot) < GRAB_RANGE * 0.9:
 			game.items.server_take(peer_id, game.items.nearest(global_position, GRAB_RANGE))
 	elif not sees:
-		_bot_move = _walk_to(_bot_sees, delta) * 0.8
+		_bot_move = _walk_to(_bot_lookout(delta), delta) * 0.8
 		_bot_turn = 0.0
 	elif _bot_turn <= 0.0:
 		_bot_turn = randf_range(0.7, 1.8)
-		var approach := clampf((to_enemy.length() - 11.0) / 6.0, -1.0, 1.0)
+		var approach := clampf((to_enemy.length() - 11.0 - maxf(0.0, _bot_sees.y - global_position.y) * 0.5) / 6.0, -1.0, 1.0)
 		_bot_move = basis * Vector3([-1.0, 1.0].pick_random(), 0, -approach).normalized() * 0.7
 		if item == "boots" and randf() < 0.4:
 			jump()
@@ -762,8 +777,8 @@ func _bot_think(delta: float) -> void:
 			if wand == "":
 				if to_enemy.length() < 4.0 and roll < 0.4:
 					spell = "leap"
-			elif wand == "fire" and health < 45.0 and roll < 0.5:
-				spell = "heal"
+			elif wand == "fire" and to_enemy.length() < 7.0 and roll < 0.3:
+				spell = "hotfoot"
 			elif wand == "earth" and to_enemy.length() < 7.0 and roll < 0.35:
 				spell = "quake"
 			elif wand == "wind" and to_enemy.length() < 4.0 and roll < 0.35:
@@ -772,10 +787,38 @@ func _bot_think(delta: float) -> void:
 				spell = spells[2]
 			elif roll > 0.7:
 				spell = spells[1]
-		var aim := _bot_sees + Vector3.UP + Vector3(randf_range(-1.4, 1.4), randf_range(-0.4, 0.4), randf_range(-1.4, 1.4))
+		var aim := _bot_sees + part + Vector3(randf_range(-1.4, 1.4), randf_range(-0.4, 0.4), randf_range(-1.4, 1.4))
 		if spell == "blink":
 			aim = global_position + basis.x * [-1.0, 1.0].pick_random() * 8.0
-		game.server_cast(peer_id, spell, aim, 0.25)
+		game.server_cast(peer_id, spell, aim, randf_range(0.0, 0.5))
+
+
+## Where to go to see its rival: up to them, or if they are out of reach on a tower, somewhere with a view of it.
+func _bot_lookout(delta: float) -> Vector3:
+	_bot_spot_age -= delta
+	if _bot_spot_age > 0.0:
+		return _bot_sees if _bot_spot == Vector3.INF else _bot_spot
+	_bot_spot_age = 1.0
+	_bot_spot = Vector3.INF
+	var map := get_world_3d().navigation_map
+	var path := NavigationServer3D.map_get_path(map, global_position, _bot_sees, true)
+	if _bot_sees.y - global_position.y < 2.0 or path.is_empty() or absf(path[-1].y - _bot_sees.y) < 1.5:
+		return _bot_sees
+	var spots: Array[Vector3] = []
+	for stand in game.arena.stands:
+		spots.append(stand)
+	for away: float in [8.0, 12.0, 16.0, 20.0, 24.0]:
+		for i in 12:
+			var way := Vector3(sin(TAU * i / 12.0), 0, cos(TAU * i / 12.0)) * away
+			spots.append(game.arena.confine(Vector3(_bot_sees.x, game.arena.floor_y, _bot_sees.z) + way))
+	var nearest := INF
+	for spot in spots:
+		spot = NavigationServer3D.map_get_closest_point(map, spot)
+		var far := spot.distance_to(global_position)
+		if far < nearest and _ray(spot + chest_position() - global_position, _bot_sees + HEAD).is_empty():
+			nearest = far
+			_bot_spot = spot
+	return _bot_sees if _bot_spot == Vector3.INF else _bot_spot
 
 
 func _bot_wants_item() -> bool:
@@ -792,6 +835,9 @@ func _bot_use_item(away: float, sees: bool) -> bool:
 		"lasso": good = sees and away > 5.0 and away < 18.0
 		"bomb", "moonstone": good = sees and away > 4.0 and away < 18.0 and randf() < 0.5
 		"pistol": good = sees and randf() < 0.75
+		"trident": good = sees and away > 2.5 and away < 24.0 and randf() < 0.75
+		"snowball": good = sees and away > 2.5 and away < 20.0 and randf() < 0.75
+		"kebab": good = sees and away < 9.0 and randf() < 0.75
 		"tome":  # reads it a page at a time, and now and then gets one wrong
 			if tome_open and not tome_ready():
 				_bot_cast = randf_range(1.3, 2.2)
@@ -800,7 +846,7 @@ func _bot_use_item(away: float, sees: bool) -> bool:
 			good = sees or not tome_open
 	if not good or not can_use_item():
 		return false
-	_bot_cast = randf_range(0.6, 1.1) if item == "pistol" else randf_range(1.2, 2.0)
+	_bot_cast = randf_range(0.6, 1.1) if item in ["pistol", "snowball", "kebab", "trident"] else randf_range(1.2, 2.0)
 	var off := 0.4 if item == "lasso" else 0.9
 	game.items.server_use(peer_id, _bot_sees + Vector3(randf_range(-off, off), 0.9 + randf_range(-0.4, 0.4), randf_range(-off, off)))
 	return true

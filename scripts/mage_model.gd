@@ -57,6 +57,11 @@ var _robe: ShaderMaterial
 var _burning: Array[ShaderMaterial] = []  # everything the damage shows on
 var _burnt := 0.0  # from 0 to 1
 var _smoke: CPUParticles3D
+var _wins := 0  # what the eyes show
+var _eye_fire: StandardMaterial3D
+var _eye_color := Color.WHITE
+var _eye_light: OmniLight3D
+var _flare := 0.0
 var _cape: Node3D
 var _cape_cloth: ShaderMaterial
 var _wand_arm: Node3D
@@ -153,6 +158,9 @@ func build(look: int, outfit := {}) -> void:
 
 	var head := _pivot(_body, Vector3(0, 1.36, 0))
 	_head = head
+	_wins = 0
+	_eye_fire = null
+	_eye_light = null
 	Animals.build_head(head, animal)
 	_tail = Animals.build_tail(_body, animal)
 
@@ -257,6 +265,31 @@ func show_health(delta: float, health: float) -> void:
 
 
 ## The other wand you carry hangs on your belt.
+## Win a round and your eyes catch fire. Win two and they blaze.
+func show_wins(delta: float, wins: int) -> void:
+	if wins != _wins:
+		if wins == 0 or _eye_fire == null and _wins > 0:
+			_wins = 0
+			dress(worn)  # fresh eyes
+			return
+		if _eye_fire == null:
+			_eye_fire = Animals.light_eyes(_head, animal)
+			_eye_color = _eye_fire.albedo_color
+			_eye_light = OmniLight3D.new()  # so you can tell from behind as well
+			_eye_light.position = Vector3(0, -0.55, -1.5)
+			_eye_light.light_color = _eye_color / 1.6
+			_eye_light.omni_range = 2.6
+			_eye_light.light_specular = 0.0
+			_head.add_child(_eye_light)
+		_wins = wins
+		_flare = 1.0
+	if _eye_fire:
+		_flare = maxf(0.0, _flare - delta * 1.2)
+		var burn := (0.75 + 0.45 * (_wins - 1) + 0.1 * sin(_time * 7.0) + 0.06 * sin(_time * 17.0)) * (1.0 + 2.0 * _flare)
+		_eye_fire.albedo_color = Color(_eye_color * burn, 1.0)
+		_eye_light.light_energy = 1.5 * burn
+
+
 func set_spare(wand: String) -> void:
 	if wand == _spare and _belt.get_child_count() > 0:
 		return
@@ -309,7 +342,7 @@ func _press_hat() -> void:
 ## The arm goes out to throw or shoot, or up to the mouth.
 func use_item(item: String) -> void:
 	_reach = 1.0
-	_drinking = not Items.DATA[item].has("shot")
+	_drinking = item == "kebab" or not Items.DATA[item].has("shot")
 	if item == "pistol":
 		_kick.y += 9.0
 

@@ -40,7 +40,7 @@ Earn coins from duels, the cauldron, the garden behind the house and pots, and s
 Coins and purchases are saved on your own computer, not in this repository.
 
 **What you see:** a mage's clothes burn away from the hem up as they lose health. The blue drops beside you are your
-mana, and hide when it is full. Each gold star is a round won. The shapes your wand knows are on the right, and the one that is ready to fire glows.
+mana, and hide when it is full. Two rounds win a duel, and the eyes of a mage who has won one glow. The shapes your wand knows are on the right, and the one that is ready to fire glows.
 
 **Playing each other:** one of you lights the bowl on the rune altar (E, and E again to put it out).
 The rune stone in the middle then shows your address. The other writes that address on their own rune stone,
@@ -56,18 +56,24 @@ UDP port 7777 on the host's router. You both need the same version of the game, 
 | `scripts/wands.gd` | Which spells each wand has, and its look |
 | `scripts/outfits.gd` | Hats, capes, robes, extras and their prices |
 | `scripts/profile.gd` | Wand prices and what gets saved |
-| `scripts/mage_lights.gd`, `scripts/wooden_tag.gd`, `scripts/friend_slate.gd` | Mana and stars, the tags on things, and the rune stone for addresses |
+| `scripts/mage_lights.gd`, `scripts/wooden_tag.gd`, `scripts/friend_slate.gd` | Mana, the tags on things, and the rune stone for addresses |
 | `scripts/items.gd`, `scripts/item_rules.gd` | Items you find: numbers and looks, and what they do |
 | `scripts/main.gd` | Visiting friends, matches, online play and spell effects (the host decides hits) |
 | `scripts/player.gd`, `scripts/mage_model.gd` | Movement and drawing; the mage's body and animation |
 | `scripts/lair.gd`, `scripts/lair_keeper.gd`, `scripts/spellbook.gd` | The lair, what happens in it, and the book in the reading room |
 | `scripts/lair_grounds.gd`, `scripts/garden.gd` | The garden behind the house, and what grows, runs and purrs there |
+| `scripts/trophies.gd` | What stands over the fire in the hall for each arena you have won in |
 | `scripts/animals.gd` | The animals a mage can be; the mirror at the tailor's changes yours |
+| `scripts/thrift.gd` | Leaves out what is too small or too far off to see, in every arena |
+| `scripts/picture.gd` | Draws the world small and blows it up at the end, which is what makes the game fast |
+| `scripts/spell_looks.gd`, `scripts/plants.gd` | What each spell looks like in flight and where it lands |
+| `scripts/footprints.gd` | The burning footsteps of Hotfoot |
 | `shaders/lens.gdshader` | The camera: a round lens and worn tape; both have a slider in the pause menu |
 | `shaders/hide.gdshader` | Worn fur, skin, shell and leather; `cloth.gdshader` does the same for robes and capes |
 | `scripts/lair_forest.gd`, `scripts/woodland.gd` | The forest behind the garden, and what bounces, stares and leads you astray there |
-| `scripts/arena.gd`, `scripts/witchwood.gd`, `scripts/high_moon.gd` | The arenas |
+| `scripts/arena.gd`, `scripts/witchwood.gd`, `scripts/high_moon.gd`, `scripts/rimehold.gd`, `scripts/hexenkiez.gd`, `scripts/spellosseum.gd` | The arenas |
 | `tools/make_audio.py` | Makes every sound: `python3 tools/make_audio.py coin portal` |
+| `tools/make_techno.py` | Makes the music for Hexenkiez, which needs a proper synthesiser |
 
 ## Working together
 

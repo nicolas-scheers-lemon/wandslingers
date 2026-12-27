@@ -12,6 +12,7 @@ const EFFECTS := {
 	"lightning": preload("res://audio/lightning.wav"),
 	"shield": preload("res://audio/shield.wav"),
 	"leap": preload("res://audio/leap.wav"),
+	"clash": preload("res://audio/clash.wav"),
 	"hop": preload("res://audio/hop.wav"),
 	"void": preload("res://audio/void.wav"),
 	"page": preload("res://audio/page.wav"),
@@ -22,6 +23,8 @@ const EFFECTS := {
 	"hit_spark": preload("res://audio/hit_spark.wav"),
 	"fire_ring": preload("res://audio/fire_ring.wav"),
 	"ice_wall": preload("res://audio/ice_wall.wav"),
+	"cheer": preload("res://audio/cheer.wav"),
+	"hotfoot": preload("res://audio/hotfoot.wav"),
 	"skate": preload("res://audio/skate.wav"),
 	"smash": preload("res://audio/smash.wav"),
 	"brew": preload("res://audio/brew.wav"),
@@ -54,6 +57,11 @@ const EFFECTS := {
 	"cast_soul_drain": preload("res://audio/cast_soul_drain.wav"),
 	"hit_soul_drain": preload("res://audio/hit_soul_drain.wav"),
 	"cloak": preload("res://audio/cloak.wav"),
+	"cast_bloodthorn": preload("res://audio/cast_bloodthorn.wav"),
+	"hit_bloodthorn": preload("res://audio/hit_bloodthorn.wav"),
+	"briar": preload("res://audio/briar.wav"),
+	"snapjaw": preload("res://audio/snapjaw.wav"),
+	"snap": preload("res://audio/snap.wav"),
 	"swap": preload("res://audio/swap.wav"),
 	"deflect": preload("res://audio/deflect.wav"),
 	"critical": preload("res://audio/critical.wav"),
@@ -72,6 +80,8 @@ const EFFECTS := {
 const MUSIC := {
 	"music": preload("res://audio/music.wav"),
 	"showdown": preload("res://audio/showdown.wav"),
+	"techno": preload("res://audio/techno.wav"),
+	"gladiators": preload("res://audio/gladiators.wav"),
 }
 
 var _music := {}
@@ -109,6 +119,11 @@ func play_music(tune: String) -> void:
 		_music[tune].play()
 
 
+## How far into the tune your ears are, in seconds.
+func heard(tune: String) -> float:
+	return _music[tune].get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+
+
 ## A sound at a place in the arena, so you can hear where the other mage is.
 func play_at(sound: String, where: Vector3, volume_db := 0.0) -> void:
 	var p := AudioStreamPlayer3D.new()
@@ -124,7 +139,7 @@ func play_at(sound: String, where: Vector3, volume_db := 0.0) -> void:
 
 
 ## A sound just for this player, such as winning or fizzling.
-func play(sound: String, volume_db := 0.0) -> void:
+func play(sound: String, volume_db := 0.0) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = EFFECTS[sound]
 	p.bus = "Effects"
@@ -132,6 +147,7 @@ func play(sound: String, volume_db := 0.0) -> void:
 	p.finished.connect(p.queue_free)
 	add_child(p)
 	p.play()
+	return p
 
 
 func footstep(where: Vector3, own: bool) -> void:

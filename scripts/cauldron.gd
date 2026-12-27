@@ -9,7 +9,7 @@ const RUNES_PER_POTION := 3
 const RUNE_COINS := 1
 const POTION_COINS := 4
 ## One spell for each different shape.
-const RUNES: Array[String] = ["fireball", "fire_ring", "heal", "ice", "ice_wall", "skate", "lightning", "boulder", "quake", "air_slash", "soul_drain", "swap", "blink"]
+const RUNES: Array[String] = ["fireball", "fire_ring", "hotfoot", "ice", "ice_wall", "skate", "lightning", "boulder", "quake", "air_slash", "soul_drain", "swap", "blink"]
 
 var game: Game
 var liquid: StandardMaterial3D

@@ -20,18 +20,31 @@ const DATA := {
 	"lasso": {"name": "Lasso", "shot": "lasso", "color": Color(1.0, 0.8, 0.4)},
 	# Witchwood
 	"mushroom": {"name": "Shrinking mushroom", "duration": 8.0, "color": Color(1.0, 0.35, 0.3)},
+	# Rimehold
+	"snowball": {"name": "Everlasting snowball", "shot": "snowball", "uses": 5, "every": 0.5, "color": Color(0.8, 0.92, 1.0)},
+	# Hexenkiez. With everything, extra hot: every bite is a breath of fire, and fills you up a little.
+	"kebab": {"name": "Kebab, extra hot", "shot": "spice", "uses": 4, "every": 0.6, "amount": 4.0, "color": Color(1.0, 0.42, 0.1)},
+	# Spellosseum. Whoever it hits is stuck to the sand for a moment.
+	"trident": {"name": "Trident", "shot": "trident", "uses": 3, "every": 0.8, "color": Color(1.0, 0.72, 0.3)},
 	# Moon Ring
 	"moonstone": {"name": "Moonstone", "shot": "moonstone", "color": Color(0.8, 0.9, 1.0)},
 }
 
 ## What flies when you throw or shoot one. These work like the attacks in spells.gd.
 const SHOTS := {
+	"heal": {"color": Color(0.4, 1.0, 0.5)},  # flies nowhere: the glow of getting better
 	"bullet": {"damage": 8.0, "speed": 75.0, "splash": 0.05, "burst": 0.35, "size": 0.15, "knock": 2.0, "life": 1.2,
 		"sound": "gunshot", "hit_sound": "ricochet", "color": Color(1.0, 0.8, 0.35)},
 	"bomb": {"damage": 26.0, "speed": 15.0, "splash": 3.6, "burst": 2.6, "gravity": 16.0, "knock": 9.0, "tumbles": true,
 		"sound": "throw", "hit_sound": "boom", "color": Color(1.0, 0.5, 0.12)},
 	"lasso": {"damage": 4.0, "speed": 28.0, "splash": 0.05, "burst": 0.6, "size": 0.7, "pull": 48.0, "life": 0.9,
 		"sound": "throw", "hit_sound": "blocked", "color": Color(1.0, 0.8, 0.4)},
+	"snowball": {"damage": 6.0, "speed": 24.0, "splash": 0.8, "burst": 0.7, "size": 0.4, "gravity": 12.0, "slow": 1.5, "knock": 5.0, "tumbles": true,
+		"sound": "throw", "hit_sound": "hit_ice", "color": Color(0.8, 0.92, 1.0)},
+	"spice": {"damage": 9.0, "speed": 17.0, "splash": 1.3, "burst": 1.1, "size": 0.6, "knock": 4.0, "life": 0.6,
+		"sound": "cast_fireball", "hit_sound": "hit_fireball", "color": Color(1.0, 0.42, 0.1)},
+	"trident": {"damage": 15.0, "speed": 32.0, "splash": 0.05, "burst": 0.5, "size": 0.35, "gravity": 5.0, "pins": 1.1, "life": 2.0,
+		"sound": "throw", "hit_sound": "clash", "color": Color(1.0, 0.72, 0.3)},
 	"moonstone": {"damage": 30.0, "speed": 18.0, "splash": 3.6, "gravity": 14.0, "falls": 1.1, "tumbles": true,
 		"sound": "throw", "hit_sound": "ready", "color": Color(0.8, 0.9, 1.0)},
 }
@@ -125,6 +138,37 @@ static func build(parent: Node3D, item: String, left := 6) -> void:
 			_put(parent, _ball(0.05), glow, Vector3(0, 0.2, 0), Vector3.ZERO, Vector3(1, 0.5, 1))
 			for i in 5:
 				_put(parent, _ball(0.028), spots, Vector3(sin(i * 1.26) * 0.115, 0.15, cos(i * 1.26) * 0.115))
+		"snowball":  # packed by hand, and never quite round
+			var packed := _matte(Color(0.82, 0.92, 1.0))
+			_put(parent, _ball(0.15), packed, Vector3(0, 0.05, 0), Vector3(0, 0, 25), Vector3(1, 0.9, 0.95))
+			for spot: Vector3 in [Vector3(0.09, 0.11, 0.06), Vector3(-0.09, 0.04, 0.08), Vector3(0.02, -0.02, -0.11)]:
+				_put(parent, _ball(0.07), packed, spot)
+			_put(parent, _ball(0.03), glow, Vector3(-0.03, 0.17, 0.05))
+		"kebab":  # a wedge of flatbread, a paper sleeve and a bit less filling with every bite
+			var bread := _matte(Color(0.8, 0.54, 0.26))
+			var crust := _matte(Color(0.5, 0.28, 0.12))
+			for side: float in [-1.0, 1.0]:
+				_put(parent, PrismMesh.new(), bread, Vector3(0, 0.03, 0.052 * side), Vector3(180 - 9 * side, 0, 0), Vector3(0.4, 0.3, 0.035))
+				_put(parent, _tube(0.022, 0.022, 0.39, 6), crust, Vector3(0, 0.18, 0.076 * side), Vector3(0, 0, 90))
+				for i in 4:
+					_put(parent, _ball(0.022), crust, Vector3(-0.1 + 0.07 * i, 0.1 + 0.035 * (i % 2), 0.085 * side), Vector3.ZERO, Vector3(1, 0.7, 0.4))
+			_put(parent, PrismMesh.new(), _matte(Color(0.86, 0.85, 0.8)), Vector3(0, -0.05, 0), Vector3(180, 0, 0), Vector3(0.27, 0.2, 0.15))
+			_put(parent, PrismMesh.new(), _matte(Color(0.8, 0.1, 0.1)), Vector3(0, -0.055, 0), Vector3(180, 0, 0), Vector3(0.17, 0.12, 0.156))
+			for i in left * 4:
+				var stuff: Color = [Color(0.45, 0.2, 0.08), Color(0.3, 0.7, 0.15), Color(0.5, 0.24, 0.1), Color(0.9, 0.15, 0.08), Color(0.5, 0.12, 0.5), Color(0.45, 0.2, 0.08), Color(0.95, 0.92, 0.8)][i % 7]
+				_put(parent, _ball(0.05), _matte(stuff), Vector3(-0.15 + 0.06 * (i % 6), 0.18 + 0.035 * (i / 6), 0.03 * (i % 3 - 1)), Vector3(0, i * 40, i * 25), Vector3(1.2, 0.6, 1))
+			_put(parent, _tube(0.004, 0.02, 0.12, 5), glow, Vector3(0.08, 0.26, 0.03), Vector3(0, 0, -35))
+		"trident":  # three points on a pole, and a ribbon
+			var bronze := _matte(Color(0.8, 0.52, 0.2))
+			_put(parent, _tube(0.017, 0.02, 0.85, 6), _matte(Color(0.36, 0.2, 0.12)), Vector3(0, 0.02, 0))
+			_put(parent, _tube(0.018, 0.018, 0.24, 6), bronze, Vector3(0, 0.45, 0), Vector3(0, 0, 90))
+			for i in 3:
+				var x := (i - 1) * 0.11
+				var long := 0.3 if i == 1 else 0.22
+				_put(parent, _tube(0.012, 0.018, long, 5), bronze, Vector3(x, 0.45 + long / 2.0, 0))
+				_put(parent, _tube(0.0, 0.034, 0.09, 4), glow, Vector3(x, 0.48 + long, 0))
+			for i in 2:
+				_put(parent, BoxMesh.new(), _matte(Color(0.6, 0.06, 0.1)), Vector3(0.05 + 0.02 * i, 0.32 - 0.05 * i, 0.02), Vector3(0, 0, -30 - 25 * i), Vector3(0.05, 0.17, 0.012))
 		"moonstone":  # a lump of moon, craters and all
 			_put(parent, _ball(0.15), glow, Vector3(0, 0.05, 0), Vector3(0, 0, 20), Vector3(1, 0.85, 0.95))
 			for spot: Vector3 in [Vector3(0.08, 0.12, 0.1), Vector3(-0.1, 0.05, 0.1), Vector3(0.1, 0.02, -0.1), Vector3(-0.06, 0.13, -0.09), Vector3(0.0, -0.03, 0.13)]:

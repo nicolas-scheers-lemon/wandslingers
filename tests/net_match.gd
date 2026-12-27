@@ -105,10 +105,11 @@ func _play() -> void:
 		if not await _until(func() -> bool: return me.health < 100.0 and me.slow_time > 0.0, 25.0):
 			return _finish("client's ice never hurt and slowed me")
 		await create_timer(1.0).timeout  # let the client see the damage first
-		_draw(me, "heal")
+		_draw(me, "hotfoot")
 		me.fire_at(Vector3.ZERO)
-		if not await _until(func() -> bool: return me.health >= 100.0, 2.0):
-			return _finish("heal did not work")
+		if not await _until(func() -> bool: return me.hot_time > 0.0 and game.footprints.made > 0, 2.0):
+			return _finish("hotfoot left no footprints")
+		me.health = 100.0
 		# Being shoved and swapped has to move the mage on the client's own machine.
 		await create_timer(0.5).timeout  # cast cooldown
 		var spot := enemy.global_position
@@ -149,9 +150,11 @@ func _play() -> void:
 			return _finish("only these attacks landed: %s" % [seen.keys()])
 	if not await _until(func() -> bool: return game.match_over, 90.0):
 		return _finish("match never ended")
-	if game.scores[1] != 3:
+	if game.footprints.made == 0:
+		return _finish("never saw a burning footprint")
+	if game.scores[1] != 2:
 		return _finish("wrong score %s" % game.scores)
-	var pay := 2 * (3 * Game.ROUND_COINS + Game.WIN_COINS) if role == "host" else 2 * Game.LOSS_COINS
+	var pay := 2 * (2 * Game.ROUND_COINS + Game.WIN_COINS) if role == "host" else 2 * Game.LOSS_COINS
 	if game.profile.coins != pay:
 		return _finish("paid %d coins instead of %d" % [game.profile.coins, pay])
 	print("[%s] final score %s" % [role, game.scores])
