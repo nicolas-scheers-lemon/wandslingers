@@ -64,10 +64,11 @@ jobs:
     needs: build
     strategy:
       fail-fast: false
+      # An Intel Mac, because GitHub is often out of the newer ones. The Mac build runs on both.
       matrix:
         include:
           - { os: windows-latest, zip: Wandslingers-Windows.zip, game: ./Wandslingers.exe }
-          - { os: macos-latest, zip: Wandslingers-Mac.zip, game: ./Wandslingers.app/Contents/MacOS/Wandslingers }
+          - { os: macos-15-intel, zip: Wandslingers-Mac.zip, game: ./Wandslingers.app/Contents/MacOS/Wandslingers }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     defaults:
