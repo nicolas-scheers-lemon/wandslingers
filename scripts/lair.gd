@@ -380,8 +380,14 @@ func _altar(root: Node3D) -> void:
 	light_altar(false)
 
 
-func light_altar(lit: bool) -> void:
+## While a friend calls, the runes breathe.
+func light_altar(lit: bool, called := false) -> void:
 	altar_fire.visible = lit
+	if called and not lit:
+		var breath := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 320.0)
+		altar_runes.emission_energy_multiplier = lerpf(0.3, 2.4, breath)
+		altar_runes.albedo_color = ALTAR_COLOR.darkened(0.6 * (1.0 - breath))
+		return
 	altar_runes.emission_energy_multiplier = 2.2 if lit else 0.25
 	altar_runes.albedo_color = ALTAR_COLOR if lit else ALTAR_COLOR.darkened(0.65)
 

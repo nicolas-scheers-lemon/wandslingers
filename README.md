@@ -43,9 +43,10 @@ Coins and purchases are saved on your own computer, not in this repository.
 mana, and hide when it is full. Two rounds win a duel, and the eyes of a mage who has won one glow. The shapes your wand knows are on the right, and the one that is ready to fire glows.
 
 **Playing each other:** one of you lights the bowl on the rune altar (E, and E again to put it out).
-The rune stone in the middle then shows your address. The other writes that address on their own rune stone,
-presses Enter, and appears on the altar in your lair. Up to four mages fit. Stand in the same portal together to go there together; the last
-one standing wins the round, and afterwards you all come back to the same lair. Whoever arrives during a duel waits at the door until then. A visitor goes home by putting out the bowl. This works on the same network. From different houses, use something like Tailscale, or forward
+With Steam open on both computers, your Steam friends who have the game running see your name on their own rune stone. They press E there,
+pick you with the arrow keys and press Enter, and appear on the altar in your lair. Until Wandslingers has its own place on Steam, it shows up there as
+"Spacewar", Valve's test game. Without Steam, use addresses (Tab turns the stone over): your stone shows yours, and the other writes it on theirs. Up to four mages fit. Stand in the same portal together to go there together; the last
+one standing wins the round, and afterwards you all come back to the same lair. Whoever arrives during a duel waits at the door until then. A visitor goes home by putting out the bowl. Steam works from anywhere. Addresses work on the same network; from different houses, forward
 UDP port 7777 on the host's router. You both need the same version of the game, so pull first.
 
 ## Where things are
@@ -56,7 +57,8 @@ UDP port 7777 on the host's router. You both need the same version of the game, 
 | `scripts/wands.gd` | Which spells each wand has, and its look |
 | `scripts/outfits.gd` | Hats, capes, robes, extras and their prices |
 | `scripts/profile.gd` | Wand prices and what gets saved |
-| `scripts/mage_lights.gd`, `scripts/wooden_tag.gd`, `scripts/friend_slate.gd` | Mana, the tags on things, and the rune stone for addresses |
+| `scripts/mage_lights.gd`, `scripts/wooden_tag.gd`, `scripts/friend_slate.gd` | Mana, the tags on things, and the rune stone for finding friends |
+| `scripts/steam_door.gd` | Finding friends through Steam, with the GodotSteam plug-in in `addons/godotsteam` |
 | `scripts/items.gd`, `scripts/item_rules.gd` | Items you find: numbers and looks, and what they do |
 | `scripts/main.gd` | Visiting friends, matches, online play and spell effects (the host decides hits) |
 | `scripts/player.gd`, `scripts/mage_model.gd` | Movement and drawing; the mage's body and animation |
@@ -89,6 +91,7 @@ Run these in this folder. Each prints PASS or FAIL lines, and none of them touch
 ```
 godot --headless --path . --import
 godot --headless --path . -s tests/test_lair.gd
+godot --headless --path . -s tests/test_steam_door.gd
 ```
 
 The other `tests/test_*.gd` files work the same way. The online test needs two terminals:

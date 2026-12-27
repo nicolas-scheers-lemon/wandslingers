@@ -53,6 +53,8 @@ func _initialize() -> void:
 		me.wand = Wands.holding(id)
 		me.loaded = ""
 		me.mana = 100.0
+		for mage: Player in game.players.values():  # or a lucky hit ends the match halfway
+			mage.health = 100.0
 		var shape := PackedVector2Array()
 		for p in Spells.shape_points(id):
 			shape.append(p * 200.0)

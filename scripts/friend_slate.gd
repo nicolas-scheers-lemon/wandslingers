@@ -1,7 +1,7 @@
 class_name FriendSlate
 extends Node3D
-## The rune stone in the middle of the altar. Lean in and write down where a friend is, or, while
-## the altar's bowl burns, read out your own address to them.
+## The rune stone in the middle of the altar. With Steam it shows which friends have lit their fire; pick one and go.
+## Its other side is for addresses: write down where a friend is, or, while your bowl burns, read out your own.
 
 const TOO_LONG := 40
 
@@ -11,6 +11,7 @@ var address: String:  # where the friend is; the keeper remembers it when you tr
 	set(value): game.keeper.address = value
 var reading := false
 var closed_at := -1000
+var picked := 0
 
 var _text := WoodenTag.chalk(0.0155)
 var _camera := Camera3D.new()
@@ -55,11 +56,30 @@ func _box(material: Material, where: Vector3, size: Vector3) -> void:
 
 
 func _process(_delta: float) -> void:
-	if game.is_hosting():
+	if game.through_steam():
+		_text.text = _calls()
+	elif game.is_hosting():
 		_text.text = "I am at\n\n%s" % "\n".join(game.addresses)
 	else:
 		var cursor := "_" if reading and Time.get_ticks_msec() % 900 < 500 else " "
 		_text.text = "My friend is at\n\n%s%s" % [address, cursor if reading or address != "" else "?"]
+
+
+## The friends who are calling, the picked one marked.
+func _calls() -> String:
+	var callers := game.steam.callers
+	if game.together() or callers.is_empty():
+		return "My fire burns.\n\nFriends can\nsee it." if game.is_hosting() or game.together() else "Nobody calls.\n\nLight the bowl\nto call them."
+	picked = clampi(picked, 0, callers.size() - 1)
+	var from := clampi(picked - 1, 0, maxi(callers.size() - 3, 0))
+	var lines := callers.slice(from, from + 3).map(func(c: Dictionary) -> String: return "- %s -" % c.name if reading and c == callers[picked] else c.name)
+	return "Come over to\n\n%s" % "\n".join(lines)
+
+
+func _go() -> void:
+	reading = false
+	game.hud.set_reading(false)
+	game.visit(game.steam.callers[picked].id)
 
 
 func _exit_tree() -> void:
@@ -104,7 +124,13 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			close()
 	elif event is InputEventKey and event.pressed:
-		if event.is_action_pressed("ui_cancel") or (game.is_hosting() and not event.is_echo()):
+		if event.keycode == KEY_TAB:
+			if not event.is_echo():
+				game.turn_stone()
+				game.sounds.play("pickup", -16.0)
+		elif game.through_steam():
+			_pick(event)
+		elif event.is_action_pressed("ui_cancel") or (game.is_hosting() and not event.is_echo()):
 			close()
 		elif event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
 			if address == "" or game.together():
@@ -120,6 +146,22 @@ func _input(event: InputEvent) -> void:
 				write(DisplayServer.clipboard_get())
 		elif event.unicode > 0:
 			write(char(event.unicode))
+
+
+func _pick(event: InputEventKey) -> void:
+	if event.keycode in [KEY_UP, KEY_DOWN] or event.is_action_pressed("forward") or event.is_action_pressed("back"):
+		var up := event.keycode == KEY_UP or event.is_action_pressed("forward")
+		picked = clampi(picked + (-1 if up else 1), 0, maxi(game.steam.callers.size() - 1, 0))
+		game.sounds.play("pickup", -26.0)
+	elif event.is_echo():
+		return
+	elif event.keycode in [KEY_ENTER, KEY_KP_ENTER] or event.is_action_pressed("swap"):
+		if game.steam.callers.is_empty() or game.together():
+			close()
+		else:
+			_go()
+	else:
+		close()
 
 
 ## Only what can be part of an address sticks.

@@ -4,6 +4,7 @@ extends Node3D
 
 const BOT_ID := 2
 const MOST_MAGES := 4
+const PATIENCE := 20.0  # seconds, for a friend on Steam to answer
 const WINS_NEEDED := 2
 const MANA_REGEN := 12.0
 const ITEM_RETURN := 10.0  # mana it takes a rune shield to send back a shot from an item
@@ -44,6 +45,8 @@ var arena_choice := 0  # where the duel portal leads; the same for everyone in t
 var in_lair := false
 ## While friends are over: peer id -> their "outfit", "loadout" and "look", the host first. Empty when you are alone.
 var company := {}
+var steam := SteamDoor.new()
+var by_address := false  # friends find you by address instead of through Steam
 var addresses := PackedStringArray()  # your own, for a friend to write down
 var training := false  # all seven wands on stands, dummies, and nobody dies
 var profile := Profile.new()
@@ -87,6 +90,13 @@ func _ready() -> void:
 	footprints.name = "Footprints"
 	add_child(footprints)
 	hud.leave_pressed.connect(leave.bind(""))
+	steam.game = self
+	steam.name = "Steam"
+	add_child(steam)
+	steam.called.connect(func(friend: String) -> void:
+		if not together() and not multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTING:
+			sounds.play("portal", -14.0)
+			hud.show_letter("%s lit a fire for you." % friend))
 	multiplayer.connected_to_server.connect(func() -> void: _arrive.rpc_id(1, profile.loadout, profile.outfit))
 	# Deferred: replacing the connection while the engine is still handling its signal crashes it.
 	multiplayer.peer_disconnected.connect(_guest_gone, CONNECT_DEFERRED)
@@ -205,11 +215,32 @@ func _make_dummy(mage: Player, post: Vector3) -> void:
 # --- Connecting ---
 
 func is_hosting() -> bool:
-	return multiplayer.multiplayer_peer is ENetMultiplayerPeer and multiplayer.is_server()
+	return _online() and multiplayer.is_server()
+
+
+func _online() -> bool:
+	return not multiplayer.multiplayer_peer is OfflineMultiplayerPeer
+
+
+func through_steam() -> bool:
+	return steam.on and not by_address
+
+
+## Your fire burns for friends on Steam, and there is a place left.
+func has_room() -> bool:
+	return is_hosting() and not multiplayer.multiplayer_peer is ENetMultiplayerPeer and company.size() < MOST_MAGES
 
 
 ## Opens the door for a friend. You stay in the lair until they arrive.
 func host() -> void:
+	if through_steam():
+		var door := steam.open()
+		if door:
+			multiplayer.multiplayer_peer = door
+			set_mouse_captured(true)
+		else:
+			hud.show_letter("Steam does not answer.")
+		return
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_server(port, MOST_MAGES - 1) != OK:
 		hud.show_letter("Another game on this computer is already waiting.")
@@ -231,6 +262,17 @@ func stop_hosting() -> void:
 		for id: int in company.keys():
 			if id != 1:
 				_goodbye(id)
+
+
+## The stone by the bowl has two sides: friends on Steam, and addresses. A fire that burns goes along with it.
+func turn_stone() -> void:
+	if not steam.on or together():
+		return
+	var lit := is_hosting()
+	stop_hosting()
+	by_address = not by_address
+	if lit:
+		host()
 
 
 ## Somebody is over, or you are at theirs.
@@ -257,6 +299,26 @@ func join(address: String) -> void:
 	if peer.create_client(address.strip_edges(), port) != OK:
 		hud.show_letter("There is nobody at that address.")
 		return
+	_travel(peer)
+
+
+## Goes to a friend on Steam whose fire burns.
+func visit(friend: int) -> void:
+	if together() or not steam.on:
+		return
+	stop_hosting()
+	var peer := steam.reach(friend)
+	if peer == null:
+		hud.show_letter("Steam does not answer.")
+		return
+	_travel(peer)
+	# Steam itself never gives up on a friend who does not answer.
+	await get_tree().create_timer(PATIENCE).timeout
+	if multiplayer.multiplayer_peer == peer and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTING:
+		part("Your friend did not answer.")
+
+
+func _travel(peer: MultiplayerPeer) -> void:
 	_session += 1
 	_clear_world()
 	in_lair = false
@@ -269,11 +331,18 @@ func join(address: String) -> void:
 
 ## Both ends have to open the door. The host waits while a duel with friends is going on.
 func _knock(id: int) -> void:
+	var api := multiplayer as SceneMultiplayer
+	if multiplayer.is_server() and not multiplayer.multiplayer_peer is ENetMultiplayerPeer:  # that one counts for itself
+		var others := api.get_authenticating_peers()
+		others.erase(id)
+		if api.get_peers().size() + others.size() >= MOST_MAGES - 1 or not steam.knows(multiplayer.multiplayer_peer, id):
+			api.disconnect_peer.call_deferred(id)
+			return
 	if multiplayer.is_server() and together() and not in_lair:
 		_at_door.append(id)
 		hud.show_letter("Another friend waits at your door.")
 	else:
-		(multiplayer as SceneMultiplayer).complete_auth(id)
+		api.complete_auth(id)
 
 
 func _gave_up(id: int) -> void:
@@ -630,7 +699,7 @@ func leave(message := "") -> void:
 	if together():
 		if not in_lair:
 			_ask_home.rpc_id(1)
-	elif is_hosting() or not multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+	elif is_hosting() or not _online():
 		enter_lair(message)
 	else:
 		part(message)
@@ -639,9 +708,9 @@ func leave(message := "") -> void:
 ## Ends a visit, or an attempt at one, and takes you to your own lair.
 func part(message := "") -> void:
 	# Losing the host raises two signals; the first one has already cleaned up.
-	if message != "" and not multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+	if message != "" and not _online():
 		return
-	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+	if _online():
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	company = {}

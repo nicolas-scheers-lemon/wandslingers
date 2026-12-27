@@ -12,6 +12,8 @@ func _initialize() -> void:
 		if a.begins_with("role="):
 			role = a.trim_prefix("role=")
 	game = load("res://scenes/main.tscn").instantiate()
+	if "steam" in OS.get_cmdline_user_args():  # with a stand-in for Steam
+		game.steam = load("res://tests/fake_door.gd").new()
 	root.add_child(game)
 	_play()
 
@@ -27,7 +29,7 @@ func _play() -> void:
 		Garden.ripe_at[7] = 0  # the guest should find it ripe too
 		game.host()
 	else:
-		game.join("127.0.0.1")
+		_go_there()
 	var oops := await _meet_at_home()
 	if oops != "":
 		return _finish(oops)
@@ -184,7 +186,7 @@ func _play() -> void:
 		if game.together() or not game.in_lair or game.local_player().peer_id != 1 or game.players.size() != 4:
 			return _finish("parting did not take me to my own lair")
 		await create_timer(1.5).timeout
-		game.join("127.0.0.1")
+		_go_there()
 	elif not await _until(func() -> bool: return game.in_lair and not game.together() and game.is_hosting() and game.players.size() == 4, 10.0):
 		return _finish("host did not notice the guest leaving")
 	else:
@@ -328,3 +330,10 @@ func _until(condition: Callable, seconds: float) -> bool:
 func _finish(error: String) -> void:
 	print("[%s] %s" % [role, "PASS" if error == "" else "FAIL: " + error])
 	quit(0 if error == "" else 1)
+
+
+func _go_there() -> void:
+	if game.steam.on:
+		game.visit(1)
+	else:
+		game.join("127.0.0.1")

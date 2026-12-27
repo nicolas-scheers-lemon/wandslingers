@@ -164,7 +164,7 @@ func _visit_world_stone(me: Player, pressed: bool) -> void:
 ## Its rune stone: write or read an address.
 func _visit_friends(me: Player, pressed: bool) -> void:
 	var lit := game.is_hosting() or game.together()
-	(game.arena as Lair).light_altar(lit)
+	(game.arena as Lair).light_altar(lit, not game.steam.callers.is_empty() and not game.together())
 	var to_bowl := me.global_position.distance_to(Lair.BOWL)
 	var to_stone := me.global_position.distance_to(Vector3(Lair.SLATE.x, 0, Lair.SLATE.z))
 	if minf(to_bowl, to_stone) > ALTAR_REACH:

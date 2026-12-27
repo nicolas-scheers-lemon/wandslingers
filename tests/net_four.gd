@@ -15,6 +15,8 @@ func _initialize() -> void:
 		DirAccess.remove_absolute(flag)
 	game = load("res://scenes/main.tscn").instantiate()
 	game.port = 7795  # not one the other tests use
+	if "steam" in OS.get_cmdline_user_args():  # with a stand-in for Steam
+		game.steam = load("res://tests/fake_door.gd").new()
 	root.add_child(game)
 	_play()
 
@@ -30,12 +32,12 @@ func _story() -> String:
 	elif role == "c":
 		if not await _until(func() -> bool: return FileAccess.file_exists(flag), 30.0):
 			return "the duel never began"
-		game.join("127.0.0.1")
+		_go_there()
 		await create_timer(1.5).timeout
 		if game.together() or not game.hud._waiting.visible:
 			return "was let in during a duel"
 	else:
-		game.join("127.0.0.1")
+		_go_there()
 	if role != "c":
 		var oops := await _first_duel()
 		if oops != "":
@@ -132,7 +134,7 @@ func _first_duel() -> String:
 	if me == second:
 		game.part()
 		await create_timer(3.0).timeout
-		game.join("127.0.0.1")
+		_go_there()
 		return ""
 	if not await _until(func() -> bool: return game.players.size() == 2, 5.0):
 		return "did not see one leave"
@@ -194,3 +196,10 @@ func _finish(error: String) -> void:
 	if role == "host" and FileAccess.file_exists(flag):
 		DirAccess.remove_absolute(flag)
 	quit(0 if error == "" else 1)
+
+
+func _go_there() -> void:
+	if game.steam.on:
+		game.visit(1)
+	else:
+		game.join("127.0.0.1")

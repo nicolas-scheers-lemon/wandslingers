@@ -49,7 +49,8 @@ jobs:
           godot --headless --path . --import
           godot --headless --path . --export-release Windows
           godot --headless --path . --export-release Mac
-          cd build/windows && zip -q ../Wandslingers-Windows.zip Wandslingers.exe
+          cd build/windows && ls -l && test -s steam_api64.dll
+          zip -q ../Wandslingers-Windows.zip Wandslingers.exe *.dll
           cd .. && ls -l && test -s Wandslingers-Mac.zip
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -87,7 +88,7 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then codesign --verify --deep --strict Wandslingers.app; fi
           log="$RUNNER_TEMP/game.log"
           code=0
-          "$GAME" --headless --log-file "$log" --quit-after 300 || code=$?
+          "$GAME" --headless --log-file "$log" --quit-after 300 -- --steam || code=$?
           if [ $code -ne 0 ]; then
             echo "::error::The game stopped with code $code. $(tail -n 15 "$log" 2>&1 | tr '\n' ' ')"
             if [ "$RUNNER_OS" = Windows ]; then
@@ -99,6 +100,7 @@ jobs:
           fi
           cat "$log"
           grep -q "Godot Engine" "$log"
+          grep -q "Steam: closed" "$log"  # the plug-in is there, and the game plays on without Steam
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load|Can't open" "$log"
 
   release:
