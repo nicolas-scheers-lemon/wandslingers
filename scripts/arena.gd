@@ -12,6 +12,8 @@ var radius := 18.3
 var tune := "music"
 ## The lowest place a mage can stand.
 var floor_y := 0.0
+## And the highest.
+var ceiling := 60.0
 var spawns: Array[Vector3] = [Vector3(0, 0, 8.5), Vector3(0, 0, -8.5)]
 ## Where three or four mages start.
 var corners: Array[Vector3] = [Vector3(-9.5, 0, 9.5), Vector3(9.5, 0, -9.5), Vector3(9.5, 0, 9.5), Vector3(-9.5, 0, -9.5)]
@@ -25,6 +27,11 @@ var item_pairs: Array[Vector3] = [Vector3(-13, 0, 10), Vector3(13, 0, 10)]
 var finds: Array[String] = []  # items only found here, among the usual ones
 var prize := "moonstone"
 var prize_spot := Vector3(16.5, 0, 0)
+## What comes when a duel takes too long, and where from; see hunt.gd. Empty means nothing does.
+var hunter := "shade"
+var hunter_doors: Array[Vector3] = [Vector3(9.0, 0, 13.0), Vector3(-9.0, 0, -13.0)]
+var double: Node3D  # the hunter as part of the scenery; it leaves its place when it is out hunting
+var moons: Array[StandardMaterial3D] = []  # painted ones, that go red then
 
 var _rng := RandomNumberGenerator.new()
 var _wood := _material(Color(0.42, 0.28, 0.2))
@@ -38,6 +45,12 @@ func _ready() -> void:
 	root.name = "Scenery"
 	add_child(root)
 	_build(root)
+
+
+## The bell tolls, or the hunt is over. door is where it will come from.
+func witching(on: bool, _door: Vector3) -> void:
+	if double:
+		double.visible = not on
 
 
 func _build(root: Node3D) -> void:
@@ -58,6 +71,11 @@ func _build(root: Node3D) -> void:
 
 func _on_circle(angle: float, radius: float) -> Vector3:
 	return Vector3(sin(angle) * radius, 0, cos(angle) * radius)
+
+
+## Which way you look when you start on this spot.
+func looks_from(spot: Vector3) -> float:
+	return atan2(spot.x, spot.z)
 
 
 func _material(color: Color, glow := 0.0) -> StandardMaterial3D:

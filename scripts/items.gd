@@ -26,6 +26,8 @@ const DATA := {
 	"kebab": {"name": "Kebab, extra hot", "shot": "spice", "uses": 4, "every": 0.6, "amount": 4.0, "color": Color(1.0, 0.42, 0.1)},
 	# Spellosseum. Whoever it hits is stuck to the sand for a moment.
 	"trident": {"name": "Trident", "shot": "trident", "uses": 3, "every": 0.8, "color": Color(1.0, 0.72, 0.3)},
+	# The cart in the Night Garden. Every seed is a Snapjaw that stays all night and bites more than once.
+	"seed": {"name": "Snapjaw seeds", "uses": 2, "every": 0.5, "color": Color(1.0, 0.45, 0.6)},
 	# Moon Ring
 	"moonstone": {"name": "Moonstone", "shot": "moonstone", "color": Color(0.8, 0.9, 1.0)},
 }
@@ -35,16 +37,42 @@ const SHOTS := {
 	"heal": {"color": Color(0.4, 1.0, 0.5)},  # flies nowhere: the glow of getting better
 	"bullet": {"damage": 8.0, "speed": 75.0, "splash": 0.05, "burst": 0.35, "size": 0.15, "knock": 2.0, "life": 1.2,
 		"sound": "gunshot", "hit_sound": "ricochet", "color": Color(1.0, 0.8, 0.35)},
+	"slug": {"damage": 24.0, "speed": 75.0, "splash": 0.05, "burst": 0.7, "size": 0.2, "knock": 7.0, "life": 1.2,  # the gunslinger's; see hunt.gd
+		"sound": "gunshot", "hit_sound": "ricochet", "color": Color(0.6, 1.0, 0.45)},
 	"bomb": {"damage": 26.0, "speed": 15.0, "splash": 3.6, "burst": 2.6, "gravity": 16.0, "knock": 9.0, "tumbles": true,
 		"sound": "throw", "hit_sound": "boom", "color": Color(1.0, 0.5, 0.12)},
 	"lasso": {"damage": 4.0, "speed": 28.0, "splash": 0.05, "burst": 0.6, "size": 0.7, "pull": 48.0, "life": 0.9,
 		"sound": "throw", "hit_sound": "blocked", "color": Color(1.0, 0.8, 0.4)},
 	"snowball": {"damage": 6.0, "speed": 24.0, "splash": 0.8, "burst": 0.7, "size": 0.4, "gravity": 12.0, "slow": 1.5, "knock": 5.0, "tumbles": true,
 		"sound": "throw", "hit_sound": "hit_ice", "color": Color(0.8, 0.92, 1.0)},
+	# What the hunters throw at whoever keeps running; see Hunt.RANGED
+	"clipboard": {"damage": 18.0, "speed": 18.0, "splash": 0.05, "burst": 0.7, "size": 0.45, "knock": 9.0, "life": 2.5,
+		"sound": "throw", "hit_sound": "slap", "color": Color(0.85, 0.65, 0.4)},
+	"fan": {"damage": 11.0, "speed": 60.0, "splash": 0.05, "burst": 0.5, "size": 0.2, "knock": 3.0, "life": 1.2,
+		"sound": "gunshot", "hit_sound": "ricochet", "color": Color(0.55, 1.0, 0.45)},
+	"shadow_hand": {"damage": 12.0, "speed": 11.0, "splash": 0.05, "burst": 0.8, "size": 0.4, "homing": 1.1, "slow": 1.0, "life": 3.6,
+		"sound": "whisper", "hit_sound": "hit_soul_drain", "color": Color(0.9, 0.1, 0.12)},
+	"splinter": {"damage": 9.0, "speed": 21.0, "splash": 0.05, "burst": 0.4, "size": 0.25, "life": 1.6,
+		"sound": "throw", "hit_sound": "hit_bloodthorn", "color": Color(1.0, 0.55, 0.2)},
+	"icicle": {"damage": 9.0, "speed": 27.0, "splash": 0.05, "burst": 0.7, "size": 0.25, "slow": 1.5, "life": 2.0,
+		"sound": "cast_ice", "hit_sound": "hit_ice", "color": Color(0.45, 0.85, 1.0)},
+	"cinder": {"damage": 20.0, "speed": 18.0, "splash": 2.4, "gravity": 9.0, "size": 0.45, "knock": 6.0, "life": 3.0,
+		"sound": "cast_fireball", "hit_sound": "hit_fireball", "color": Color(1.0, 0.42, 0.1)},
 	"spice": {"damage": 9.0, "speed": 17.0, "splash": 1.3, "burst": 1.1, "size": 0.6, "knock": 4.0, "life": 0.6,
 		"sound": "cast_fireball", "hit_sound": "hit_fireball", "color": Color(1.0, 0.42, 0.1)},
 	"trident": {"damage": 15.0, "speed": 32.0, "splash": 0.05, "burst": 0.5, "size": 0.35, "gravity": 5.0, "pins": 1.1, "life": 2.0,
 		"sound": "throw", "hit_sound": "clash", "color": Color(1.0, 0.72, 0.3)},
+	# From the Monkey Road
+	"ember": {"damage": 8.0, "speed": 11.0, "splash": 0.05, "burst": 0.6, "size": 0.3, "knock": 5.0, "life": 2.6,
+		"sound": "cast_spark", "hit_sound": "hit_spark", "color": Color(1.0, 0.45, 0.12)},
+	"can": {"damage": 7.0, "speed": 17.0, "splash": 0.05, "burst": 0.4, "size": 0.25, "gravity": 8.0, "knock": 4.0, "life": 2.5, "tumbles": true,
+		"sound": "clunk", "hit_sound": "clank", "color": Color(0.35, 0.8, 1.0)},
+	"koban": {"damage": 9.0, "speed": 15.0, "splash": 0.05, "burst": 0.5, "size": 0.4, "knock": 4.0, "life": 2.2, "tumbles": true,
+		"sound": "coin", "hit_sound": "clank", "color": Color(1.0, 0.75, 0.2)},
+	"rubble": {"damage": 18.0, "speed": 17.0, "splash": 2.2, "size": 0.5, "gravity": 11.0, "knock": 8.0, "life": 3.0, "tumbles": true,
+		"sound": "cast_boulder", "hit_sound": "hit_boulder", "color": Color(0.75, 0.55, 0.35)},
+	"foxfire": {"damage": 9.0, "speed": 8.5, "splash": 0.05, "burst": 0.8, "size": 0.35, "homing": 0.9, "life": 4.5,
+		"sound": "cast_soul_drain", "hit_sound": "hit_soul_drain", "color": Color(0.35, 0.65, 1.0)},
 	"moonstone": {"damage": 30.0, "speed": 18.0, "splash": 3.6, "gravity": 14.0, "falls": 1.1, "tumbles": true,
 		"sound": "throw", "hit_sound": "ready", "color": Color(0.8, 0.9, 1.0)},
 }
@@ -158,6 +186,16 @@ static func build(parent: Node3D, item: String, left := 6) -> void:
 				var stuff: Color = [Color(0.45, 0.2, 0.08), Color(0.3, 0.7, 0.15), Color(0.5, 0.24, 0.1), Color(0.9, 0.15, 0.08), Color(0.5, 0.12, 0.5), Color(0.45, 0.2, 0.08), Color(0.95, 0.92, 0.8)][i % 7]
 				_put(parent, _ball(0.05), _matte(stuff), Vector3(-0.15 + 0.06 * (i % 6), 0.18 + 0.035 * (i / 6), 0.03 * (i % 3 - 1)), Vector3(0, i * 40, i * 25), Vector3(1.2, 0.6, 1))
 			_put(parent, _tube(0.004, 0.02, 0.12, 5), glow, Vector3(0.08, 0.26, 0.03), Vector3(0, 0, -35))
+		"seed":  # a bag of them, and some have not waited
+			var cloth := _matte(Color(0.42, 0.34, 0.2))
+			_put(parent, _ball(0.13), cloth, Vector3(0, 0.0, 0), Vector3.ZERO, Vector3(1, 1.05, 0.9))
+			_put(parent, _tube(0.1, 0.06, 0.08), cloth, Vector3(0, 0.15, 0))
+			_put(parent, _tube(0.068, 0.068, 0.025), _matte(Color(0.7, 0.2, 0.2)), Vector3(0, 0.115, 0))
+			for i in left:
+				var out := Vector3(0.045 * (1 if i % 2 else -1), 0.22 + 0.05 * i, 0)
+				_put(parent, _tube(0.012, 0.016, 0.14, 5), _matte(Color(0.25, 0.5, 0.18)), out + Vector3(0, -0.05, 0), Vector3(0, 0, 14 if i % 2 == 0 else -14))
+				for jaw: float in [-1.0, 1.0]:
+					_put(parent, _ball(0.05), glow if jaw > 0.0 else _matte(Color(0.3, 0.6, 0.2)), out + Vector3(0.028 * jaw, 0.04, 0), Vector3(0, 0, -35 * jaw), Vector3(0.5, 1.0, 0.9))
 		"trident":  # three points on a pole, and a ribbon
 			var bronze := _matte(Color(0.8, 0.52, 0.2))
 			_put(parent, _tube(0.017, 0.02, 0.85, 6), _matte(Color(0.36, 0.2, 0.12)), Vector3(0, 0.02, 0))

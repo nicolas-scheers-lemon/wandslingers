@@ -14,16 +14,23 @@ const POND := Vector3(-9.6, 0, -22.4)
 const PADS: Array[Vector3] = [Vector3(1.2, 0.03, 0.7), Vector3(-1.1, 0.03, 0.5), Vector3(0.9, 0.03, -0.8), Vector3(-0.5, 0.03, -1.1)]
 const BENCH := Vector3(-1.9, 0, -11.6)
 const CROOKED := Vector3(-17.2, 0, -22.6)
+const HILL := Vector3(6.0, 0, -14.0)  # its middle
+const BELL := Vector3(-8.2, 0, -10.6)  # rings in the Night Shift
+const TORII := Vector3(-2.1, 0, -14.4)  # where the Monkey Road begins
+const SWING := Vector3(2.4, 4.25, 0.6)  # where it hangs, from the foot of the crooked tree
+const SWING_LONG := 3.42
+const SWING_TIME := 6912  # there and back, in milliseconds
 const NIGHT := Color(0.055, 0.075, 0.17)
 
 var pumpkins: Array[Vector3] = [Vector3(-3.4, 0, -21.0), Vector3(-2.2, 0, -22.3), Vector3(-4.3, 0, -23.0), Vector3(-2.6, 0, -24.4), Vector3(-4.6, 0, -25.2), Vector3(-19.9, 0, -18.6)]
 var _outdoors := Node3D.new()
 var _moonlight := DirectionalLight3D.new()
-var _swing: Node3D
+var _swing: AnimatableBody3D
 var _air: Environment
 var _indoor_air := {}
 var _outside := 0.0  # how much of the night you see: 0 indoors, 1 in the garden
 var _deep := 0.0  # and how far into the forest, where it is mistier
+static var swing_start := 0  # friends share its rhythm, or they would stand beside it
 var _sky := Node3D.new()  # goes along with you, so you never reach the moon
 
 
@@ -33,12 +40,14 @@ func _grounds(root: Node3D, bricks: Material) -> void:
 	_forest(_outdoors)
 	_night(_outdoors)
 	_house(_outdoors, bricks)
+	_hill(_outdoors)
 	_fence(_outdoors)
 	_beds(_outdoors)
 	_well(_outdoors)
 	_pond(_outdoors)
 	_crooked_tree(_outdoors)
 	_odds_and_ends(_outdoors)
+	_monkey_gate(_outdoors)
 
 
 ## The air changes as you step out: a blue night with a long view, instead of the murk indoors.
@@ -51,6 +60,17 @@ static func _in_cave(at: Vector3) -> bool:
 	return at.x > 0.4 and at.x < 11.6 and at.z < -8.3 and at.z > -20.0 and at.y < 5.0
 
 
+## The swing moves with the mages who stand on it, so not in _process.
+func _physics_process(_delta: float) -> void:
+	if _swing and not Engine.is_editor_hint():
+		_swing.rotation.x = sin(swing_beat() * TAU / SWING_TIME) * 0.12
+
+
+## How far along the swing is, in milliseconds.
+static func swing_beat() -> int:
+	return posmod(Time.get_ticks_msec() - swing_start, SWING_TIME)
+
+
 func _breathe(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null or Engine.is_editor_hint():
@@ -60,8 +80,6 @@ func _breathe(delta: float) -> void:
 	# From the reading room, the tailor, the basement and the cave you cannot see any of it.
 	_outdoors.visible = at.y > -0.6 and at.z < 8.2 and not _in_cave(at) or at.y > 6.0
 	_moonlight.visible = _outside > 0.02
-	if _swing:
-		_swing.rotation.x = sin(Time.get_ticks_msec() / 1100.0) * 0.12
 	if _air == null:
 		_air = ($Environment as WorldEnvironment).environment
 		for what: String in ["background_color", "fog_light_color", "ambient_light_color", "ambient_light_energy", "fog_depth_begin", "fog_depth_end"]:
@@ -217,31 +235,146 @@ func _house(root: Node3D, bricks: Material) -> void:
 	_add(root, _blob(), _material(Color(1.0, 0.62, 0.25), 3.0), Vector3(GATE.y + 0.55, 2.4, -8.75), Vector3.ZERO, Vector3.ONE * 0.36)
 	_add(root, _cone(0.05, 0.24, 0.16, 6), _dark_wood, Vector3(GATE.y + 0.55, 2.62, -8.75))
 	_glow_light(root, Vector3(GATE.y + 0.5, 2.3, -9.3), Color(1.0, 0.62, 0.3), 4.5, 8.0)
-	# A rocky hump hides the cave. Nothing may stick into the cave or the hall.
-	var rock := _material(Color(0.17, 0.18, 0.25))
-	var hump := Node3D.new()
-	hump.name = "Hump"
-	root.add_child(hump)
-	for i in 60:
-		var size := _rng.randf_range(1.8, 3.2)
-		var angle := _rng.randf() * TAU
-		var far := sqrt(_rng.randf()) * 7.4
-		var where := Vector3(5.8 + sin(angle) * far, 0, -15.6 + cos(angle) * far)
-		where.y = 4.8 + size * 0.87 + _rng.randf_range(0.0, 0.25) * (7.4 - far)  # on top of the roof
-		where.z = minf(where.z, -8.55 - size * 0.87)
-		if is_clear_of_cave(where, size * 0.87):
-			_add(hump, box, rock, where, Vector3(_rng.randf_range(0, 90), _rng.randf_range(0, 90), _rng.randf_range(0, 90)), Vector3.ONE * size)
-	for i in 9:
-		_add(hump, box, rock, Vector3(_rng.randf_range(-0.6, -0.1), _rng.randf_range(0.3, 3.2), -10.4 - i * 1.15), Vector3(_rng.randf_range(0, 60), _rng.randf_range(0, 90), _rng.randf_range(0, 60)), Vector3.ONE * _rng.randf_range(1.0, 2.0))
-	for i in 11:  # along the edge of its roof
-		_add(hump, box, rock, Vector3(_rng.randf_range(-0.7, -0.1), _rng.randf_range(4.3, 5.2), -10.2 - i * 1.05), Vector3(_rng.randf_range(0, 60), _rng.randf_range(0, 90), _rng.randf_range(0, 60)), Vector3.ONE * _rng.randf_range(1.2, 1.9))
 
 
-## Whether a rock this big leaves the cave and the hall alone.
-static func is_clear_of_cave(where: Vector3, reach: float) -> bool:
-	if where.z + reach > -8.5:
-		return false
-	return where.y - reach > 4.75 or where.x + reach < 0.2 or where.z + reach < -20.8
+## The house leans against a hill, and the cave is inside it: a rock face towards the garden, and grass that slopes
+## down into the trees behind.
+func _hill(root: Node3D) -> void:
+	var luck := RandomNumberGenerator.new()
+	luck.seed = 21
+	var hill := Node3D.new()
+	hill.name = "Hill"
+	root.add_child(hill)
+	var columns := 58
+	var rises: Array[float] = [-0.3, 0.45, 1.3, 2.2, 3.1, 4.0, 4.75, 5.3, 5.6, 5.95, 6.3]
+	var grid: Array[PackedVector3Array] = []
+	for i in columns + 1:
+		var line := PackedVector3Array()
+		var angle := lerpf(-0.75, PI + 0.72, float(i) / columns)  # from the wall in the east, past the woods, to the wall in the garden
+		for k in rises.size():
+			var at := _hill_spot(angle, rises[k])
+			if k < rises.size() - 1:
+				at += Vector3(luck.randf_range(-0.16, 0.16), luck.randf_range(-0.2, 0.2) if k > 0 else 0.0, luck.randf_range(-0.3, 0.3))
+			at.z = minf(at.z, -8.5)
+			line.append(at)
+		grid.append(line)
+	var land := SurfaceTool.new()
+	land.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var blades: Array[Transform3D] = []
+	for i in columns:
+		for k in rises.size() - 1:
+			var a := grid[i][k]
+			var b := grid[i + 1][k]
+			var c := grid[i + 1][k + 1]
+			var d := grid[i][k + 1]
+			for three: Array in ([[a, c, b], [a, d, c]] if (i + k) % 2 else [[a, d, b], [b, d, c]]):
+				var up: Vector3 = (three[2] - three[0]).cross(three[1] - three[0])
+				if up.length() < 0.001:
+					continue
+				var size := up.length() / 2.0
+				up = up.normalized()
+				var green := smoothstep(0.42, 0.62, up.y + luck.randf_range(-0.06, 0.06))
+				var stone := Color(0.21, 0.205, 0.27) * (0.82 + 0.13 * (k % 3) + luck.randf_range(-0.06, 0.06))
+				var turf := Color(0.12, 0.19, 0.145) * luck.randf_range(0.85, 1.15)
+				land.set_normal(up)
+				land.set_color(stone.lerp(turf, green))
+				for corner: Vector3 in three:
+					land.add_vertex(corner)
+				if green > 0.6:
+					for n in mini(int(size * 5.0) + 1, 14):
+						var u := luck.randf()
+						var v := luck.randf() * (1.0 - u)
+						var tall := luck.randf_range(0.2, 0.6)
+						var tilt := Basis.from_euler(Vector3(luck.randf_range(-0.45, 0.45), luck.randf() * TAU, luck.randf_range(-0.45, 0.45)))
+						blades.append(Transform3D(tilt.scaled_local(Vector3(1, tall, 1)), three[0] + (three[1] - three[0]) * u + (three[2] - three[0]) * v + Vector3.UP * tall * 0.4))
+	var paint := _material(Color.WHITE)
+	paint.vertex_color_use_as_albedo = true
+	paint.vertex_color_is_srgb = true
+	var mesh := land.commit()
+	var ground := _add(hill, mesh, paint, Vector3.ZERO)
+	ground.name = "Land"
+	_collider(hill, mesh.create_trimesh_shape(), Vector3.ZERO)
+	_scatter(hill, _cone(0.0, 0.05, 1.0, 3), _material(Color(0.17, 0.3, 0.24)), blades)
+
+	# Ivy over the edge, in curtains of different lengths
+	var ivy: Array[Transform3D] = []
+	for curtain in 13:
+		var angle := luck.randf_range(PI - 0.75, PI + 0.6)
+		var long := luck.randf_range(0.8, 3.0)
+		for n in int(long * 13.0):
+			var down := luck.randf() * long
+			var at := _hill_spot(angle + luck.randf_range(-0.07, 0.07) * (1.3 - down / long), 5.3 - down) + Vector3(-0.1, 0, 0)
+			if at.z < -8.9:
+				var wide := luck.randf_range(0.18, 0.36)
+				ivy.append(Transform3D(Basis.from_euler(Vector3(luck.randf(), luck.randf() * TAU, luck.randf())).scaled_local(Vector3(wide, wide, wide * 0.5)), at))
+	_scatter(hill, _blob(), _material(Color(0.1, 0.23, 0.16)), ivy)
+	# Boulders that came down long ago, and what grows between them
+	var ferns: Array[Transform3D] = []
+	var moss := _material(Color(0.13, 0.22, 0.16))
+	var grey := _material(Color(0.2, 0.2, 0.26))
+	for i in 15:
+		var foot := Vector3(-1.05 + luck.randf_range(-0.15, 0.2), 0, -10.0 - i * 0.93)
+		if absf(foot.z - BENCH.z) < 1.5:
+			continue
+		if i % 3 == 0:
+			var size := luck.randf_range(0.5, 0.95)
+			var turn := Vector3(luck.randf_range(-15, 15), luck.randf() * 360.0, luck.randf_range(-15, 15))
+			_add(hill, _pebble(), grey, foot + Vector3.UP * size * 0.2, turn, Vector3(1.25, 0.85, 1.0) * size)
+			_add(hill, _pebble(), moss, foot + Vector3.UP * size * 0.32, turn, Vector3(1.1, 0.72, 0.9) * size)
+		else:
+			for k in 7:
+				var turn := Basis.from_euler(Vector3(0, TAU * k / 7.0 + i, 0)) * Basis.from_euler(Vector3(0.9, 0, 0))
+				ferns.append(Transform3D(turn.scaled_local(Vector3(1.0, luck.randf_range(0.5, 0.95), 0.25)), foot + turn.y * 0.3))
+	_scatter(hill, _cone(0.0, 0.15, 1.0, 4), _material(Color(0.11, 0.3, 0.2)), ferns)
+	# Trees on its back, and bushes along the edge
+	var bark := _material(Color(0.15, 0.115, 0.14))
+	var leaves := _material(Color(0.075, 0.15, 0.15))
+	var before := _rng
+	_rng = luck
+	for spot: Vector2 in [Vector2(2.6, -18.6), Vector2(8.4, -20.4), Vector2(11.6, -14.6), Vector2(5.0, -24.0), Vector2(14.6, -20.0), Vector2(17.0, -12.4), Vector2(10.4, -26.0)]:
+		_tree(hill, Vector3(spot.x, _hill_height(spot) - 0.3, spot.y), bark, leaves)
+	_rng = before
+	for i in 12:
+		var spot := Vector2(luck.randf_range(0.5, 2.6), luck.randf_range(-20.5, -9.8))
+		var size := luck.randf_range(0.6, 1.3)
+		_add(hill, _blob(), leaves, Vector3(spot.x, _hill_height(spot) + size * 0.15, spot.y), Vector3(0, i * 50, 0), Vector3(1.2, 0.8, 1.1) * size)
+
+
+## A place on the hill's side: which way from its middle, and how high.
+func _hill_spot(angle: float, height: float) -> Vector3:
+	var way := Vector3(cos(angle), 0, -sin(angle))
+	var foot := lerpf(16.0, 11.0, smoothstep(0.0, 1.4, angle))  # a long slope in the east, shorter towards the woods
+	var crown := 7.4
+	if way.x < -0.05:  # the rock face stands where the garden ends
+		foot = minf(foot, 6.95 / -way.x)
+		crown = minf(crown, 6.15 / -way.x)
+	var part := clampf(height / 5.3, -0.1, 1.0)
+	var far := lerpf(foot, crown, part)
+	if height > 5.3:
+		far = crown * (1.0 - (height - 5.3) / 1.0)
+	return HILL + way * far + Vector3.UP * height
+
+
+## How high the hill is there.
+func _hill_height(where: Vector2) -> float:
+	var out := Vector3(where.x, 0, where.y) - HILL
+	var angle := fposmod(atan2(-out.z, out.x) + 1.5, TAU) - 1.5
+	var low := -0.3
+	var high := 6.3
+	for i in 14:
+		var middle := (low + high) / 2.0
+		if ((_hill_spot(angle, middle) - HILL) * Vector3(1, 0, 1)).length() > out.length():
+			low = middle
+		else:
+			high = middle
+	return low
+
+
+func _pebble() -> SphereMesh:
+	var m := SphereMesh.new()
+	m.radial_segments = 6
+	m.rings = 3
+	return m
 
 
 func _fence(root: Node3D) -> void:
@@ -382,12 +515,19 @@ func _crooked_tree(root: Node3D) -> void:
 		_add(root, _cone(0.05, 0.2, 0.14, 6), iron, foot)
 		_add(root, _blob(), _material(lamp[2], 2.6), foot + Vector3.DOWN * 0.22, Vector3.ZERO, Vector3.ONE * 0.34)
 		_glow_light(root, foot + Vector3.DOWN * 0.4, lamp[2], 3.2, 6.5)
-	_swing = Node3D.new()
-	_swing.position = at + Vector3(2.4, 4.25, 0.6)
+	_swing = AnimatableBody3D.new()
+	_swing.collision_mask = 0
+	_swing.position = at + SWING
 	root.add_child(_swing)
 	for side: float in [-1.0, 1.0]:
 		_add(_swing, _cone(0.02, 0.02, 3.4, 4), _wood, Vector3(0.38 * side, -1.7, 0))
-	_add(_swing, BoxMesh.new(), _wood, Vector3(0, -3.42, 0), Vector3.ZERO, Vector3(1.0, 0.07, 0.36))
+	var seat := BoxShape3D.new()
+	seat.size = Vector3(1.1, 0.08, 0.5)
+	_add(_swing, BoxMesh.new(), _wood, Vector3.DOWN * SWING_LONG, Vector3.ZERO, seat.size)
+	var solid := CollisionShape3D.new()
+	solid.shape = seat
+	solid.position = Vector3.DOWN * SWING_LONG
+	_swing.add_child(solid)
 	# A crow keeps watch
 	var crow := at + Vector3(-2.9, 7.1, -0.2)
 	var black := _material(Color(0.05, 0.05, 0.08))
@@ -398,8 +538,27 @@ func _crooked_tree(root: Node3D) -> void:
 		_add(root, _blob(), _material(Color(1.0, 0.95, 0.7), 1.2), crow + Vector3(0.08 * side, 0.27, 0.29), Vector3.ZERO, Vector3.ONE * 0.09)
 
 
+## A red gate that leads nowhere you can see, and somebody who knows the way.
+func _monkey_gate(root: Node3D) -> void:
+	MonkeyRoad.torii(root, TORII, 90.0, 0.8, _material(MonkeyRoad.RED), _material(Color(0.09, 0.08, 0.1)))
+	for side: float in [-1.0, 1.0]:
+		_collider(root, _tube_shape(0.2, 3.2), TORII + Vector3(0, 1.6, 1.42 * side))
+	var haze := SpellLooks._spray(SpellLooks._ball(), [Color(0.6, 0.7, 1.0, 0.0), Color(0.6, 0.7, 1.0, 0.025), Color(0.6, 0.7, 1.0, 0.0)], 26, 3.2, 0.4, 0.05, 0.3, Vector3(0, 0.1, 0), true)
+	haze.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	haze.emission_box_extents = Vector3(0.15, 0.1, 0.9)
+	haze.direction = Vector3.UP
+	haze.position = TORII + Vector3(0.3, 0.2, 0)
+	haze.preprocess = 3.0
+	root.add_child(haze)
+	var monkey := SnowMonkey.new("sit", "hat", 1.1)
+	monkey.position = BENCH + Vector3(-0.02, 0.57, -0.45)  # with room for you
+	monkey.rotation_degrees.y = 82.0
+	root.add_child(monkey)
+	_glow_light(root, TORII + Vector3(-1.2, 1.9, 0), Color(1.0, 0.5, 0.25), 1.8, 5.0)
+
+
 func _odds_and_ends(root: Node3D) -> void:
-	# The cat's bench
+	# A bench, with somebody on it (see _monkey_gate)
 	_solid_box(root, Vector3(0.6, 0.12, 2.2), _wood, BENCH + Vector3.UP * 0.5)
 	for z: float in [-0.8, 0.8]:
 		_add(root, BoxMesh.new(), _dark_wood, BENCH + Vector3(0, 0.24, z), Vector3.ZERO, Vector3(0.5, 0.48, 0.14))

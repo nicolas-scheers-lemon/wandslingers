@@ -29,6 +29,8 @@ func _init() -> void:
 	prize = "pistol"
 	prize_spot = Vector3(-19.5, 0, 0)  # behind the saloon
 	corners = [Vector3(-8.5, 0, 13.5), Vector3(9, 0, -13), Vector3(9, 0, 13), Vector3(-8.5, 0, -13.5)]
+	hunter = "gunslinger"
+	hunter_doors = [Vector3(12.2, 0, 11.2), Vector3(12.2, 0, -11.2)]  # one of the graves
 	test_stands = []
 	for i in 7:
 		test_stands.append(_on_circle(TAU * (i + 0.5) / 7.0, 3.2))
@@ -85,6 +87,7 @@ func _horizon(root: Node3D) -> void:
 	var crater := _material(Color(0.9, 0.68, 0.52), 1.0)
 	for m: StandardMaterial3D in [moon, crater]:
 		m.disable_fog = true
+		moons.append(m)
 	var centre := Vector3(-9, 23, -66)
 	var ball := SphereMesh.new()
 	_add(root, ball, moon, centre, Vector3.ZERO, Vector3.ONE * 25.0)

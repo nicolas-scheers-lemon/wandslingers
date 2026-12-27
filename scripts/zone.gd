@@ -4,6 +4,10 @@ extends Node3D
 ## It exists on every machine, but only the server burns, blocks shots and ends it.
 
 const BURN_EVERY := 0.5
+## A Snapjaw from a seed has this much power, more than any drawing gives. It stays, and opens up again after a bite.
+const SEEDED := 2.6
+const SEED_LIFE := 600.0
+const DIGESTS := 3.0
 
 var game: Game
 var spell := ""
@@ -15,6 +19,7 @@ var _burn := 0.0
 var _age := 0.0
 var _jaws: Array[Node3D] = []
 var _fed := false
+var prey: Player  # server only: who a Snapjaw holds
 
 
 func _ready() -> void:
@@ -24,8 +29,14 @@ func _ready() -> void:
 		_build_wall(data)
 	elif spell == "snapjaw":
 		_jaws = Plants.snapjaw(self)
+		if seeded():
+			_life = SEED_LIFE
 	else:
 		_build_ring(data)
+
+
+func seeded() -> bool:
+	return spell == "snapjaw" and power >= SEEDED
 
 
 func _physics_process(delta: float) -> void:
@@ -47,10 +58,14 @@ func _burn_things(delta: float) -> void:
 	_burn -= delta
 	if _burn > 0.0:
 		return
+	game.server_kill_plants(global_position, global_position, data.radius, caster, "fire_ring")
+	for p: Player in game.players.values():  # it sets a whirlwind alight
+		if game.crew.on and p.whirl_time > 0.0 and p.global_position.distance_to(global_position) < data.radius:
+			game.crew.server_blaze(p)
 	for enemy in game.foes_of(caster):
 		if enemy.global_position.distance_to(global_position) < data.radius:
 			_burn = BURN_EVERY
-			game._server_damage(enemy, data.damage * BURN_EVERY * power, power > 1.25, game.players.get(caster))
+			game._server_damage(enemy, data.damage * BURN_EVERY * power, power > 1.25, game.players.get(caster), true)
 
 
 func _look_for_food() -> void:
@@ -58,8 +73,10 @@ func _look_for_food() -> void:
 	for foe in game.foes_of(caster):
 		var gap := foe.global_position - global_position
 		if Vector2(gap.x, gap.z).length() < data.radius and absf(gap.y) < 0.6:
-			foe.root_time = data.hold * power
-			_life = foe.root_time
+			foe.root_time = data.hold * minf(power, 1.5)
+			if not seeded():
+				_life = foe.root_time
+			prey = foe
 			game.server_bite(self, foe)
 			return
 
@@ -69,7 +86,13 @@ func bite(where: Vector3) -> void:
 	_fed = true
 	global_position = where
 	for jaw in _jaws:
-		jaw.create_tween().tween_property(jaw, "rotation:z", Plants.SHUT, 0.09)
+		var snap := jaw.create_tween()
+		snap.tween_property(jaw, "rotation:z", Plants.SHUT, 0.09)
+		if seeded():
+			snap.tween_property(jaw, "rotation:z", Plants.AJAR, 0.5).set_delay(DIGESTS - 0.6)
+	if seeded():
+		await get_tree().create_timer(DIGESTS, false).timeout
+		_fed = false
 
 
 func _build_ring(data: Dictionary) -> void:

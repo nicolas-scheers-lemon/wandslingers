@@ -22,16 +22,32 @@ static func body(spell: String) -> Node3D:
 			for axis: Vector3 in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
 				_part(root, _gem(), Effects.glow(Color(0.7, 0.5, 1.0)), Vector3.ZERO, Vector3.ONE * 0.07 + axis * 0.27)
 			_part(root, _gem(), Effects.glow(Color(1, 0.95, 1)), Vector3.ZERO, Vector3.ONE * 0.13)
-		"fireball", "spice":
+		"fireball", "spice", "cinder":
 			_part(root, _ball(1.0, 18, 12), _flame(1.0), Vector3.ZERO, Vector3.ONE * 0.4)
-		"ice":  # a bundle of icicles
+		"ice", "icicle":  # a bundle of icicles
 			var spike := _part(root, _spike(), _ice(), Vector3(0, 0, -0.1), Vector3(0.15, 1.05, 0.15))
 			spike.rotation.x = -PI / 2
 			for i in 5:
 				var side := Vector3.UP.rotated(Vector3.BACK, i * TAU / 5.0)
 				var chip := _part(root, _spike(), _ice(), side * 0.12 + Vector3(0, 0, 0.18), Vector3(0.08, 0.55 + 0.12 * (i % 2), 0.08))
 				chip.quaternion = Quaternion(Vector3.UP, (Vector3.FORWARD + side * 0.42).normalized())
-		"boulder":
+		"ember":
+			_part(root, _ball(1.0, 14, 9), _flame(1.0), Vector3.ZERO, Vector3.ONE * 0.24)
+		"foxfire":  # a small blue flame that looks where it goes
+			_part(root, _ball(), Effects.glow(Color(0.2, 0.45, 1.0), 0.6), Vector3.ZERO, Vector3(0.3, 0.34, 0.42))
+			_part(root, _ball(), Effects.glow(Color(0.85, 0.95, 1.0)), Vector3(0, 0, -0.08), Vector3.ONE * 0.17)
+		"can":
+			for part: Array in [[Color(0.75, 0.15, 0.2), 0.34, 0.12], [Color(0.75, 0.75, 0.8), 0.4, 0.1]]:
+				var tin := CylinderMesh.new()
+				tin.top_radius = part[2]
+				tin.bottom_radius = part[2]
+				tin.height = part[1]
+				tin.radial_segments = 8
+				_part(root, tin, _dull(part[0], 0.4), Vector3.ZERO, Vector3.ONE)
+		"koban":  # an old gold coin, big as a plate
+			_part(root, _ball(1.0, 12, 6), _dull(Color(1.0, 0.72, 0.2), 0.6), Vector3.ZERO, Vector3(0.3, 0.07, 0.46))
+			_part(root, BoxMesh.new(), _dull(Color(0.6, 0.35, 0.08)), Vector3(0, 0.06, 0), Vector3(0.22, 0.03, 0.06))
+		"boulder", "rubble":
 			_part(root, rock(1), _stone(), Vector3.ZERO, Vector3.ONE * 0.52)
 			_part(root, rock(2), _stone(), Vector3(0.3, 0.22, 0.12), Vector3.ONE * 0.26)
 		"air_slash":  # a blade, and its echo
@@ -40,6 +56,20 @@ static func body(spell: String) -> Node3D:
 				blade.rotation.z = -0.4
 		"soul_drain":
 			_ghost(root)
+		"clipboard":  # the list, and you are on it now
+			_part(root, BoxMesh.new(), _dull(Color(0.42, 0.27, 0.15)), Vector3.ZERO, Vector3(0.62, 0.05, 0.86))
+			_part(root, BoxMesh.new(), _dull(Color(0.95, 0.9, 0.75), 0.5), Vector3(0, 0.035, 0.03), Vector3(0.52, 0.02, 0.7))
+			_part(root, BoxMesh.new(), Effects.glow(Color(0.8, 0.1, 0.1)), Vector3(0, 0.05, 0.03), Vector3(0.4, 0.01, 0.08))
+			_part(root, BoxMesh.new(), _dull(Color(0.6, 0.6, 0.65)), Vector3(0, 0.05, -0.36), Vector3(0.24, 0.06, 0.1))
+		"shadow_hand":  # it reaches for you
+			var dark := Effects.glow(Color(0.42, 0.02, 0.05))
+			_part(root, _ball(), dark, Vector3(0, 0, 0.1), Vector3(0.24, 0.1, 0.26))
+			for i in 5:
+				var finger := _part(root, _spike(), dark, Vector3(-0.22 + i * 0.11, 0, -0.22 if i in [1, 2, 3] else -0.08), Vector3(0.07, 0.5 if i in [1, 2, 3] else 0.36, 0.07))
+				finger.rotation = Vector3(-PI / 2, 0.0, 0.0)
+		"splinter":  # a branch it once ran through
+			var stick := _part(root, _spike(), _dull(Color(0.42, 0.26, 0.14), 0.5), Vector3.ZERO, Vector3(0.13, 0.95, 0.13))
+			stick.rotation.x = -PI / 2
 		"bloodthorn":  # all you see is what comes up behind it
 			pass
 		_:
@@ -54,7 +84,7 @@ static func trail(spell: String) -> CPUParticles3D:
 	match spell:
 		"spark":
 			p = _spray(_gem(), [Color(1, 0.9, 1.2), Color(0.6, 0.4, 1.0), Color(0.3, 0.15, 0.6)], 26, 0.4, 0.09, 0.2, 1.0, Vector3(0, -1.5, 0))
-		"fireball", "spice":
+		"fireball", "spice", "cinder", "ember":
 			p = _spray(_tongue(), FIRE, 60, 0.42, 0.2, 0.6, 2.4, Vector3(0, 2.5, 0))
 			p.direction = Vector3.BACK
 			p.spread = 28.0
@@ -62,12 +92,19 @@ static func trail(spell: String) -> CPUParticles3D:
 			var smoke := _spray(_ball(), SMOKE, 16, 0.9, 0.24, 0.1, 0.5, Vector3(0, 1.2, 0), true)
 			_stretch(smoke, 0.2)
 			p.add_child(smoke)
-		"ice":
+		"splinter", "clipboard":  # dust and bark
+			p = _spray(_ball(), DUST, 12, 0.45, 0.1, 0.1, 0.4, Vector3(0, -1, 0), true)
+		"ice", "icicle":
 			p = _spray(_ball(), FROST, 24, 0.6, 0.14, 0.05, 0.4, Vector3(0, -0.6, 0), true)
 			var flakes := _spray(_gem(), [Color(0.9, 1.0, 1.1), Color(0.55, 0.85, 1.0)], 18, 0.7, 0.055, 0.2, 0.9, Vector3(0, -3, 0))
 			_stretch(flakes, 0.12)
 			p.add_child(flakes)
-		"boulder":
+		"foxfire":
+			p = _spray(_tongue(), [Color(0.8, 1.0, 1.4), Color(0.2, 0.5, 1.2), Color(0.05, 0.1, 0.5)], 26, 0.6, 0.15, 0.2, 0.8, Vector3(0, 2.0, 0))
+			p.particle_flag_align_y = true
+		"can", "koban":
+			p = _spray(_ball(), DUST, 8, 0.35, 0.07, 0.1, 0.3, Vector3(0, -1, 0), true)
+		"boulder", "rubble":
 			p = _spray(_ball(), DUST, 20, 0.7, 0.24, 0.1, 0.5, Vector3(0, -0.4, 0), true)
 			var grit := _spray(rock(3), [Color(0.5, 0.4, 0.3)], 16, 0.6, 0.08, 0.3, 1.4, Vector3(0, -9, 0), false, true)
 			_stretch(grit, 0.3)
@@ -97,11 +134,11 @@ static func trail(spell: String) -> CPUParticles3D:
 static func impact(parent: Node3D, where: Vector3, spell: String, radius: float) -> void:
 	var color: Color = Items.shot(spell).color
 	match spell:
-		"fireball", "bomb", "spice":
+		"fireball", "bomb", "spice", "cinder", "ember":
 			_explode(parent, where, radius)
-		"ice", "ice_wall":
+		"ice", "icicle", "ice_wall":
 			_shatter(parent, where, radius)
-		"boulder", "stone_skin":
+		"boulder", "stone_skin", "rubble":
 			_crumble(parent, where, radius)
 		"air_slash", "whirlwind":
 			_gust(parent, where, radius)
@@ -465,6 +502,16 @@ static func _ball(radius := 1.0, segments := 8, rings := 4) -> SphereMesh:
 	mesh.radial_segments = segments
 	mesh.rings = rings
 	return mesh
+
+
+static func _dull(color: Color, glow := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.9
+	m.emission_enabled = glow > 0.0
+	m.emission = color
+	m.emission_energy_multiplier = glow
+	return m
 
 
 ## Eight flat sides.

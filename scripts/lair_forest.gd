@@ -64,31 +64,60 @@ func _plant_trees(root: Node3D) -> void:
 		if spots.any(func(s: Vector3) -> bool: return s.distance_squared_to(where) < near * near):
 			continue
 		spots.append(where)
-		var size := _rng.randf_range(0.85, 1.6)
-		var lean := Basis.from_euler(Vector3(_rng.randf_range(-0.12, 0.12), _rng.randf() * TAU, _rng.randf_range(-0.12, 0.12))).scaled_local(Vector3.ONE * size)
-		var tree := Transform3D(lean, where)
-		trunk.append(tree * Transform3D(Basis.IDENTITY, Vector3(0, 2, 0)))
-		if _rng.randf() < 0.42:  # a fir
-			trunk.append(tree * Transform3D(Basis.from_scale(Vector3(0.6, 1, 0.6)), Vector3(0, 5, 0)))
-			for k in 4:
-				var wide := 2.0 - 0.42 * k
-				needles.append(tree * Transform3D(Basis.from_euler(Vector3(0, k * 0.7, 0)).scaled_local(Vector3(wide, 1.9, wide)), Vector3(0, 3.3 + k * 1.25, 0)))
-		else:
-			crook.append(tree * Transform3D(Basis.from_euler(Vector3(0, 0, -0.24)), Vector3(0.35, 5.3, 0)))
-			crook.append(tree * Transform3D(Basis.from_euler(Vector3(0, 0, 0.84)).scaled_local(Vector3(0.7, 0.85, 0.7)), Vector3(-0.9, 4.6, 0)))
-			for k in 4:
-				var fat := _rng.randf_range(0.8, 1.25)
-				leaves.append(tree * Transform3D(Basis.from_euler(Vector3(0, _rng.randf() * TAU, 0)).scaled_local(Vector3(3.2, 1.7, 3.0) * fat), Vector3(_rng.randf_range(-1.8, 1.8), _rng.randf_range(5.5, 7.6), _rng.randf_range(-1.8, 1.8))))
+		var made: Array[int] = [trunk.size(), crook.size(), leaves.size(), needles.size()]
+		var size := _grow_tree(where, trunk, crook, leaves, needles)
+		if _over_a_mushroom(leaves.slice(made[2]) + needles.slice(made[3])) or _over_a_mushroom(crook.slice(made[1])):
+			trunk.resize(made[0])
+			crook.resize(made[1])
+			leaves.resize(made[2])
+			needles.resize(made[3])
+			continue
 		if inside:
 			trunks.append(where)
 			_collider(root, _tube_shape(0.48 * size, 5.0), where + Vector3.UP * 2.5)
 			if trunks.size() % 5 == 0:
 				var way := Geometry3D.get_closest_point_to_segment(where, TRAIL[3], TRAIL[7]).direction_to(where)
 				eye_spots.append(where - way.rotated(Vector3.UP, 0.9) * 0.85 * size + Vector3.UP * _rng.randf_range(0.5, 1.9))
+	_draw_trees(root, trunk, crook, leaves, needles)
+
+
+## Adds the parts of one tree, a fir or a bent old thing, and returns how big it is.
+func _grow_tree(where: Vector3, trunk: Array[Transform3D], crook: Array[Transform3D], leaves: Array[Transform3D], needles: Array[Transform3D]) -> float:
+	var size := _rng.randf_range(0.85, 1.6)
+	var lean := Basis.from_euler(Vector3(_rng.randf_range(-0.12, 0.12), _rng.randf() * TAU, _rng.randf_range(-0.12, 0.12))).scaled_local(Vector3.ONE * size)
+	var tree := Transform3D(lean, where)
+	trunk.append(tree * Transform3D(Basis.IDENTITY, Vector3(0, 2, 0)))
+	if _rng.randf() < 0.42:  # a fir
+		trunk.append(tree * Transform3D(Basis.from_scale(Vector3(0.6, 1, 0.6)), Vector3(0, 5, 0)))
+		for k in 4:
+			var wide := 2.0 - 0.42 * k
+			needles.append(tree * Transform3D(Basis.from_euler(Vector3(0, k * 0.7, 0)).scaled_local(Vector3(wide, 1.9, wide)), Vector3(0, 3.3 + k * 1.25, 0)))
+	else:
+		crook.append(tree * Transform3D(Basis.from_euler(Vector3(0, 0, -0.24)), Vector3(0.35, 5.3, 0)))
+		crook.append(tree * Transform3D(Basis.from_euler(Vector3(0, 0, 0.84)).scaled_local(Vector3(0.7, 0.85, 0.7)), Vector3(-0.9, 4.6, 0)))
+		for k in 4:
+			var fat := _rng.randf_range(0.8, 1.25)
+			leaves.append(tree * Transform3D(Basis.from_euler(Vector3(0, _rng.randf() * TAU, 0)).scaled_local(Vector3(3.2, 1.7, 3.0) * fat), Vector3(_rng.randf_range(-1.8, 1.8), _rng.randf_range(5.5, 7.6), _rng.randf_range(-1.8, 1.8))))
+	return size
+
+
+func _draw_trees(root: Node3D, trunk: Array[Transform3D], crook: Array[Transform3D], leaves: Array[Transform3D], needles: Array[Transform3D]) -> void:
 	_scatter(root, _cone(0.28, 0.6, 4.0), _material(Color(0.15, 0.115, 0.14)), trunk)
 	_scatter(root, _cone(0.12, 0.28, 3.0), _material(Color(0.15, 0.115, 0.14)), crook)
 	_scatter(root, _blob(), _material(Color(0.075, 0.15, 0.15)), leaves)
 	_scatter(root, _cone(0.0, 1.0, 1.0, 7), _material(Color(0.06, 0.16, 0.13)), needles)
+
+
+## Whether any of these branches hangs where you bounce.
+static func _over_a_mushroom(parts: Array) -> bool:
+	for part: Transform3D in parts:
+		var reach := maxf(part.basis.x.length(), part.basis.z.length()) * 0.5
+		if part.basis.x.length() < 2.6:  # needles are cones, twice as wide as a blob of leaves
+			reach *= 2.0
+		for cap in BOUNCERS:
+			if Vector2(part.origin.x - cap[0].x, part.origin.z - cap[0].z).length() < reach + cap[2]:
+				return true
+	return false
 
 
 ## Brambles all round, too thick to push through.

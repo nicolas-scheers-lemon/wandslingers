@@ -32,7 +32,8 @@ GitHub makes both again after every push to `main`, in about five minutes. You c
 | Space in the air | Jump again, while you wear rune boots |
 | Right mouse button with a tome | Open it, then draw the runes over it; when they are done, click to let the spell go |
 | E | Buy, pick up, use |
-| T | Make a training dummy fight back |
+| T | Write in the air: everyone sees each letter as you type it. Enter leaves the words hanging, Esc wipes them out |
+| F | Make a training dummy fight back |
 | R / B | Rematch / go home after a duel, or walk through one of the portals that open |
 | Esc | Pause and volume |
 
@@ -41,6 +42,25 @@ Coins and purchases are saved on your own computer, not in this repository.
 
 **What you see:** a mage's clothes burn away from the hem up as they lose health. The blue drops beside you are your
 mana, and hide when it is full. Two rounds win a duel, and the eyes of a mage who has won one glow. The shapes your wand knows are on the right, and the one that is ready to fire glows.
+
+**The Witching Hour:** after 90 seconds without anyone falling, the moon goes red and a bell tolls. Ten seconds later something comes that you cannot
+kill, only shove back. It goes after whoever has done the least harm, and for a few seconds after whoever was just hit.
+Every arena has its own: your own shadow in Moon Ring, a wolf in Witchwood, a dead gunslinger in High Moon, a frozen professor in Rimehold, the
+club's bouncer in Hexenkiez and a lion in the Spellosseum. Each has one trick, and each trick can be dodged. Keep running for more than five seconds and it throws something at where you are going. To meet it sooner, start with `-- --arena=4 --hunt-after=5`.
+
+**The Night Shift:** guard the cauldron together, with one to four mages. Ring the bell in the garden with everyone beside it. Pests come out of the
+forest in five waves: imps steal your coins, armoured pumpkins mostly shrug off a hit until their plates fall off, but not a blast (a fireball, a quake, a frog jump), and ghosts can only be hit while they attack.
+The fifth wave brings one of the hunters, and this one can be killed. In between, a cart sells wands for the night, a healing brew and Snapjaw seeds; ring the bell there to go on sooner.
+If you fall you become a ghost: you and a friend beside you both draw the rune over your head to bring you back. If nobody is left standing, the cauldron pays for it. Fire on a friend's
+whirlwind sets it alight, and lightning leaps between chilled pests. To start right away: `-- --night`, or `-- --night=5` for the boss. To meet all six bosses one after the other: `-- --bosses`, or `-- --bosses=wolf` to begin with that one
+(bouncer, gunslinger, shade, wraith, lion). On a Mac, `bosses.command` lets you pick one from a list.
+
+**The Monkey Road:** climb a road in the sky, alone or with up to four, through the red gate between the well and the bench in the garden (stand by it together, then E). It is a different road every time and
+goes back and forth between old Japan and Shibuya. Beat what lives on a square and the next stretch comes up out of the mist. Falling costs a little health and puts you back. Hot springs full of snow monkeys heal you and
+are where you wake when all of you are down; whoever fell on the way gets up when a friend reaches one, or a boss is beaten. Three bosses, the last of them at the top. They draw on the floor: get off whatever fills up, and jump over what runs at you. To start right away: `-- --climb`,
+`-- --climb=2` or `=3` for a later stage, `-- --climb=oni` (or `cat`, `fox`) for a boss.
+
+**Talking:** press T and write in the air. The letters appear over your head as you type them, on every screen; to friends who cannot see you, the words come to them.
 
 **Playing each other:** one of you lights the bowl on the rune altar (E, and E again to put it out).
 With Steam open on both computers, your Steam friends who have the game running see your name on their own rune stone. They press E there,
@@ -59,6 +79,7 @@ UDP port 7777 on the host's router. You both need the same version of the game, 
 | `scripts/profile.gd` | Wand prices and what gets saved |
 | `scripts/mage_lights.gd`, `scripts/wooden_tag.gd`, `scripts/friend_slate.gd` | Mana, the tags on things, and the rune stone for finding friends |
 | `scripts/steam_door.gd` | Finding friends through Steam, with the GodotSteam plug-in in `addons/godotsteam` |
+| `scripts/pose_trail.gd` | Smooth movement of other players over the internet |
 | `scripts/items.gd`, `scripts/item_rules.gd` | Items you find: numbers and looks, and what they do |
 | `scripts/main.gd` | Visiting friends, matches, online play and spell effects (the host decides hits) |
 | `scripts/player.gd`, `scripts/mage_model.gd` | Movement and drawing; the mage's body and animation |
@@ -69,6 +90,12 @@ UDP port 7777 on the host's router. You both need the same version of the game, 
 | `scripts/thrift.gd` | Leaves out what is too small or too far off to see, in every arena |
 | `scripts/picture.gd` | Draws the world small and blows it up at the end, which is what makes the game fast |
 | `scripts/spell_looks.gd`, `scripts/plants.gd` | What each spell looks like in flight and where it lands |
+| `scripts/hunt.gd`, `scripts/hunter*.gd` | The Witching Hour: what hunts you when a duel takes too long, and what it looks like |
+| `scripts/night_shift.gd`, `scripts/pest*.gd`, `scripts/night_garden.gd` | The Night Shift: the waves, what comes in them, and the garden you guard |
+| `scripts/monkey_route.gd`, `scripts/climb.gd`, `scripts/monkey_road.gd` | The Monkey Road: where it goes, its rules, and how it looks |
+| `scripts/yokai*.gd`, `scripts/snow_monkey.gd` | What lives along that road, and who only bathes there |
+| `scripts/floor_marks.gd` | What the bosses of that road draw on the floor |
+| `scripts/air_talk.gd`, `scripts/air_ink.gd` | Words you write in the air |
 | `scripts/footprints.gd` | The burning footsteps of Hotfoot |
 | `shaders/lens.gdshader` | The camera: a round lens and worn tape; both have a slider in the pause menu |
 | `shaders/hide.gdshader` | Worn fur, skin, shell and leather; `cloth.gdshader` does the same for robes and capes |
@@ -92,6 +119,7 @@ Run these in this folder. Each prints PASS or FAIL lines, and none of them touch
 godot --headless --path . --import
 godot --headless --path . -s tests/test_lair.gd
 godot --headless --path . -s tests/test_steam_door.gd
+godot --headless --path . -s tests/test_pose_trail.gd
 ```
 
 The other `tests/test_*.gd` files work the same way. The online test needs two terminals:

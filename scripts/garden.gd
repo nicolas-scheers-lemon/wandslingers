@@ -21,6 +21,7 @@ var game: Game
 
 var woodland := Woodland.new()  # the forest behind it
 var frog := Frog.new()
+var bell := NightBell.new()
 
 var _plants: Array[Node3D] = []
 var _tops: Array[Node3D] = []  # what sways, and disappears when picked
@@ -50,6 +51,9 @@ func _ready() -> void:
 	add_child(woodland)
 	frog.game = game
 	add_child(frog)
+	bell.position = LairGrounds.BELL
+	bell.rotation_degrees.y = 200.0
+	add_child(bell)
 
 
 func _process(delta: float) -> void:
@@ -104,6 +108,14 @@ func visit(me: Player, pressed: bool, tag: WoodenTag, key: String) -> void:
 		best = _flat(at, LairGrounds.WELL)
 		what = "wish"
 		over = LairGrounds.WELL + Vector3(0, 2.0, 0)
+	if _flat(at, LairGrounds.BELL) < minf(best, 1.6):
+		best = _flat(at, LairGrounds.BELL)
+		what = "ring"
+		over = LairGrounds.BELL + Vector3.UP * 3.0
+	if _flat(at, LairGrounds.TORII) < minf(best, 1.8):
+		best = _flat(at, LairGrounds.TORII)
+		what = "climb"
+		over = LairGrounds.TORII + Vector3(-0.4, 2.2, 0)
 	if _flat(at, _cat.global_position) < minf(best, 1.7):
 		what = "pet"
 		over = _cat.global_position + Vector3.UP * 1.3
@@ -138,7 +150,7 @@ func allows(what: String, which: int) -> bool:
 		"pull": return _run < 0.0 and Time.get_ticks_msec() > mandrake_at
 		"catch": return _run >= 0.0
 		"lead": return woodland.allows(which)
-	return what in ["wish", "pet"]
+	return what in ["wish", "pet", "ring", "climb"]
 
 
 ## Something happened, here or at the friend's end. The seed makes it the same everywhere.
@@ -164,6 +176,13 @@ func happen(what: String, which: int, mine: bool, seed_: int) -> void:
 			woodland.lead(luck)
 		"wish":
 			_wish(luck.randf(), mine)
+		"ring":  # friends who are elsewhere hear it too
+			bell.ring()
+			game.sounds.play_at("toll", bell.global_position + Vector3.UP * 2.0, 6.0)
+		"climb":
+			Effects.shockwave(game.effects, LairGrounds.TORII + Vector3.UP * 0.1, Color(1.0, 0.45, 0.25), 3.0)
+			game.sounds.play_at("coo", LairGrounds.TORII + Vector3.UP, 4.0)
+			game.sounds.play_at("gong", LairGrounds.TORII + Vector3.UP * 2.0, 2.0)
 		"pet":
 			_purring = 3.0
 			game.sounds.play_at("purr", _cat.global_position)
@@ -192,7 +211,7 @@ func _wish(luck: float, mine: bool) -> void:
 func state() -> Dictionary:
 	var now := Time.get_ticks_msec()
 	return {"plants": ripe_at.map(func(at: int) -> int: return maxi(0, at - now)), "mandrake": maxi(0, mandrake_at - now),
-		"wisp": maxi(0, Woodland.back_at - now), "spot": Woodland.spot, "hops": Woodland.hops}
+		"wisp": maxi(0, Woodland.back_at - now), "spot": Woodland.spot, "hops": Woodland.hops, "swing": LairGrounds.swing_beat()}
 
 
 static func adopt(state_: Dictionary) -> void:
@@ -204,6 +223,7 @@ static func adopt(state_: Dictionary) -> void:
 	Woodland.back_at = now + int(state_.wisp)
 	Woodland.spot = clampi(state_.spot, 0, Woodland.HIDEOUTS.size() - 1)
 	Woodland.hops = state_.hops
+	LairGrounds.swing_start = now - int(state_.swing)
 
 
 # --- The mandrake ---

@@ -31,9 +31,9 @@ func _ready() -> void:
 		var thing := MeshInstance3D.new()
 		thing.material_override = Effects.glow(color)
 		_body = thing
-		if spell == "bullet":
+		if spell in ["bullet", "slug", "fan"]:
 			thing.mesh = SphereMesh.new()
-			thing.scale = Vector3(0.09, 0.09, 0.9)
+			thing.scale = Vector3(0.09, 0.09, 0.9) * (1.0 if spell == "bullet" else 1.7)
 		else:
 			Items.build(thing, spell)
 			thing.scale = Vector3.ONE * (3.0 if spell == "lasso" else 1.6)
@@ -89,9 +89,9 @@ func _physics_process(delta: float) -> void:
 		to = _creep(from, to)
 	if spell == "boulder" or data.has("tumbles"):
 		_body.rotate_object_local(Vector3.RIGHT, delta * 9.0)
-	elif spell == "lasso":
+	elif spell in ["lasso", "clipboard"]:
 		_body.rotate_object_local(Vector3.UP, delta * 9.0)
-	elif spell in ["ice", "spark", "trident"]:
+	elif spell in ["ice", "icicle", "spark", "trident", "splinter"]:
 		_body.rotate_object_local(Vector3.BACK, delta * 7.0)
 	if spell != "lasso" and velocity.normalized().abs() != Vector3.UP:
 		look_at(from + velocity)  # it may have been sent back, or be chasing someone
@@ -109,8 +109,10 @@ func _physics_process(delta: float) -> void:
 	if wall:
 		to = wall.position - (Vector3.UP * STEP if data.has("creeps") else Vector3.ZERO)
 		# Fire melts ice walls.
-		if spell in ["fireball", "spice"] and wall.collider.has_meta("zone"):
+		if spell in ["fireball", "spice", "cinder"] and wall.collider.has_meta("zone"):
 			game.server_remove_zone(wall.collider.get_meta("zone"))
+	if game.crew.server_kindle(self, from, to):
+		return
 	enemy = _first_hit(from, to, data.get("size", 0.3))
 	if enemy and enemy.rune_time > 0.0:
 		if game.server_deflect(self, enemy):
@@ -118,6 +120,13 @@ func _physics_process(delta: float) -> void:
 		enemy = _first_hit(from, to, data.get("size", 0.3))  # the runes are gone: does it still hit?
 	if enemy:
 		game.server_projectile_hit(self, enemy.global_position + Vector3.UP * ROOTS if data.has("creeps") else enemy.chest_position(), enemy)
+		return
+	var plant := game.plant_in_the_way(from, to, data.get("size", 0.3), caster)
+	if plant:
+		game.server_projectile_hit(self, plant.global_position + Vector3.UP * ROOTS, null)
+	elif game.hunt.in_the_way(from, to, data.get("size", 0.3), caster):
+		var heart := game.hunt.hunter.chest()
+		game.server_projectile_hit(self, Vector3(heart.x, clampf(to.y, heart.y - 0.9, heart.y + 0.9), heart.z), null)
 	elif wall or _life <= 0.0:
 		game.server_projectile_hit(self, to, null)
 

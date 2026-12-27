@@ -12,6 +12,7 @@ const TREES: Array[Vector2] = [
 	Vector2(6.5, 9.5), Vector2(-5.5, 10.5), Vector2(-11, 9), Vector2(-18, 7), Vector2(19.5, 6),
 	Vector2(5, 18.5), Vector2(-7, 17.5), Vector2(-14, 14.5), Vector2(12.5, 15)]
 
+var _watchers: Array[Node3D] = []  # eyes between the trees, before the wolf comes
 var _thatch: StandardMaterial3D
 var _bark: StandardMaterial3D
 var _leaves: StandardMaterial3D
@@ -19,6 +20,8 @@ var _leaves: StandardMaterial3D
 
 func _init() -> void:
 	radius = 22.0
+	hunter = "wolf"
+	hunter_doors = [Vector3(0, 0, 20.0), Vector3(0, 0, -20.0)]
 	spawns = [Vector3(0, 0, 15), Vector3(0, 0, -15)]
 	# In the hut, over the cauldron and up in the treehouse.
 	stands = [HUT, Vector3.ZERO, Vector3(10.9, DECK, 0)]
@@ -54,6 +57,7 @@ func _build(root: Node3D) -> void:
 	_build_hut(root)
 	_build_treehouse(root)
 	_fireflies(root)
+	_watching(root)
 
 
 # --- Witch circle ---
@@ -171,6 +175,34 @@ func _build_treehouse(root: Node3D) -> void:
 	for x: float in [-3.4, 2.6]:
 		_add(tree, _blob(), _material(Color(1.0, 0.62, 0.25), 3.0), Vector3(x, DECK + 2.2, 0), Vector3.ZERO, Vector3.ONE * 0.3)
 	_glow_light(tree, Vector3(-2.6, DECK + 2.0, 0), Color(1.0, 0.62, 0.3), 3.0, 8.0)
+
+
+## They open one after another when the bell tolls. Only one of them comes out.
+func witching(on: bool, _door_: Vector3) -> void:
+	for i in _watchers.size():
+		var look := _watchers[i]
+		if not on:
+			look.visible = false
+			continue
+		var tween := look.create_tween()
+		tween.tween_interval(1.0 + 0.55 * i)
+		tween.tween_callback(look.show)
+		tween.tween_property(look, "scale:y", 1.0, 0.5).from(0.05)
+
+
+func _watching(root: Node3D) -> void:
+	var amber := _material(Color(1.0, 0.5, 0.08), 3.0)
+	amber.disable_fog = true
+	for i in 14:
+		var look := Node3D.new()
+		var where := _on_circle(TAU * (i * 5 % 14 + 0.3) / 14.0, radius + 1.2 + 0.5 * (i % 3))
+		look.position = where + Vector3.UP * (0.8 + 0.25 * (i % 4))
+		look.rotation.y = atan2(where.x, where.z)
+		look.visible = false
+		root.add_child(look)
+		for side: float in [-1.0, 1.0]:
+			_add(look, _blob(), amber, Vector3(0.14 * side, 0, 0), Vector3(0, 0, 16 * side), Vector3(0.17, 0.09, 0.05))
+		_watchers.append(look)
 
 
 func _fireflies(root: Node3D) -> void:

@@ -33,6 +33,8 @@ var _drifting: Array[Node3D] = []  # pieces of the bridge that never came down
 
 func _init() -> void:
 	radius = 26.0
+	hunter = "wraith"
+	hunter_doors = [Vector3.ZERO, Vector3(0, 0, 23.0), Vector3(0, 0, -23.0)]  # down the well of light, or over the bridge
 	spawns = [Vector3(0, 0, 20), Vector3(0, 0, -20)]
 	# In the great tower, in the well of light and up on the walkway.
 	stands = [HALL, Vector3.ZERO, CLOISTER + Vector3.UP * WALK]
@@ -130,6 +132,7 @@ func _far_away(root: Node3D) -> void:
 		curtain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var moon := _material(Color(0.86, 0.93, 1.0), 1.2)
 	moon.disable_fog = true
+	moons.append(moon)
 	_add(root, SphereMesh.new(), moon, Vector3(-48, 46, -52), Vector3.ZERO, Vector3.ONE * 9.0)
 	var plate := _material(Color(0.07, 0.13, 0.22))
 	plate.roughness = 0.25

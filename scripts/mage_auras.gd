@@ -4,6 +4,8 @@ extends Node3D
 
 var _rocks := Node3D.new()
 var _winds := Node3D.new()
+var _wind_ink := Effects.glow(Spells.DATA.whirlwind.color, 0.45)
+var _flames: CPUParticles3D  # in the wind, once somebody set it alight
 var _runes := Node3D.new()
 var _briars := Node3D.new()
 var _feet := SpellLooks.burning_feet()
@@ -36,7 +38,7 @@ func _ready() -> void:
 		mesh.outer_radius = 0.65 + i * 0.17
 		mesh.inner_radius = mesh.outer_radius - 0.05
 		band.mesh = mesh
-		band.material_override = Effects.glow(Spells.DATA.whirlwind.color, 0.45)
+		band.material_override = _wind_ink
 		band.position.y = 0.2 + i * 0.5
 		band.rotation = Vector3(0.18, i * 1.7, 0.12)
 		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -69,6 +71,20 @@ func show_for(rocks: bool, winds: bool, runes: bool, briars: bool, feet: bool) -
 	_runes.visible = runes
 	_briars.visible = briars
 	_feet.visible = feet
+
+
+func set_alight(on: bool) -> void:
+	if on == (_flames != null and _flames.emitting):
+		return
+	if _flames == null:
+		_flames = SpellLooks._spray(SpellLooks._tongue(), SpellLooks.FIRE, 90, 0.6, 0.12, 0.42, 2.2, Vector3.ZERO)
+		SpellLooks._circle(_flames, NightShift.BLAZE.reach * 0.75, 14.0)
+		_flames.emission_ring_height = 0.5
+		_flames.position.y = 0.2
+		add_child(_flames)
+	_flames.emitting = on
+	_wind_ink.albedo_color = Color(Color(1.0, 0.45, 0.1) * 1.6 if on else Spells.DATA.whirlwind.color * 1.6, 0.45)
+	_winds.scale = Vector3.ONE * (1.5 if on else 1.0)
 
 
 func _process(delta: float) -> void:

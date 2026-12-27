@@ -9,8 +9,8 @@ const DATA := {
 		"damage": 10.0, "speed": 27.0, "splash": 1.5, "color": Color(0.8, 0.65, 1.0),
 		"about": "A quick bolt from your fingertips. It hits for {damage} and needs no wand."},
 	"leap": {"name": "Frog Leap", "slot": "Utility", "mana": 20.0,
-		"lift": 10.0, "damage": 10.0, "splash": 2.5, "color": Color(0.6, 0.95, 0.4),
-		"about": "Spring high into the air. The ground shakes where you land, for up to {damage} damage. Leap again in mid-air to go higher, and each leap adds to the landing."},
+		"lift": 10.0, "damage": 10.0, "splash": 2.5, "stomp": 18.0, "bounce": 8.0, "color": Color(0.6, 0.95, 0.4),
+		"about": "Spring high into the air. The ground shakes where you land, for up to {damage} damage. Land on a head for {stomp}, and bounce on. Leap again in mid-air to land harder."},
 	# Fire wand
 	"fireball": {"name": "Fireball", "slot": "Attack", "mana": 25.0,
 		"damage": 26.0, "speed": 22.0, "splash": 3.0, "color": Color(1.0, 0.42, 0.1),
@@ -80,7 +80,7 @@ const DATA := {
 		"about": "Brambles wrap around you for {duration} seconds. They turn a third of every hit back on whoever dealt it."},
 	"snapjaw": {"name": "Snapjaw", "slot": "Utility", "mana": 25.0, "zone": true,
 		"damage": 6.0, "reach": 12.0, "radius": 1.0, "wakes": 0.6, "hold": 1.2, "duration": 20.0, "color": Color(1.0, 0.45, 0.6),
-		"about": "Plants a hungry flower where you aim, up to {reach} metres away. It bites the first rival to step on it for {damage}, and holds them for {hold} seconds. You can have one at a time."},
+		"about": "Plants a hungry flower where you aim, up to {reach} metres away. It bites the first rival to step on it for {damage}, and holds them for {hold} seconds. Any attack kills it and frees them. You can have one at a time."},
 }
 
 ## Drawings at least this accurate are critical casts, multiplied by CRITICAL_BONUS.

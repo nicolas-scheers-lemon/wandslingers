@@ -19,19 +19,29 @@ func _initialize() -> void:
 	me.set_physics_process(false)
 
 	# Nothing in front of the rune room, or inside it
-	var hump := lair.find_child("Hump", true, false)
+	var hill := lair.find_child("Hill", true, false)
 	var hall := AABB(Vector3(-9, 0, -8.2), Vector3(18, 5, 16))
 	var way_in := AABB(Vector3(4.9, 0.4, -12.0), Vector3(2.2, 2.2, 4.5))
-	var inside := hump.get_children().filter(func(rock: MeshInstance3D) -> bool:
-		var box := rock.global_transform * rock.get_aabb()
-		return box.intersects(hall) or box.intersects(way_in))
-	_check("no garden rocks in the hall or the cave's entrance (%d of %d)" % [inside.size(), hump.get_child_count()], hump.get_child_count() > 20 and inside.is_empty())
 	var seat := AABB(LairGrounds.BENCH + Vector3(-0.8, 0.5, -0.7), Vector3(0.9, 0.9, 1.4))
 	var chamber := AABB(Lair.CAVE + Vector3(-3.6, 0.2, -3.6), Vector3(7.2, 3.8, 7.2))
-	var bad := hump.get_children().filter(func(rock: MeshInstance3D) -> bool:
-		var box := rock.global_transform * rock.get_aabb()
-		return box.intersects(seat) or box.intersects(chamber))
-	_check("nor on the cat's bench or in the middle of the cave (%d)" % bad.size(), bad.is_empty())
+	var bad := ""
+	var parts := 0
+	for part: Node in hill.get_children():
+		if not part is MeshInstance3D:
+			continue
+		parts += 1
+		var boxes: Array[AABB] = []
+		if part.name == "Land":  # triangle by triangle, as it goes over the cave
+			var corners: PackedVector3Array = part.mesh.get_faces()
+			for i in range(0, corners.size(), 3):
+				boxes.append(AABB(corners[i], Vector3.ZERO).expand(corners[i + 1]).expand(corners[i + 2]))
+		else:
+			boxes.append(part.global_transform * part.get_aabb())
+		for box in boxes:
+			for room: AABB in [hall, way_in, seat, chamber]:
+				if box.intersects(room):
+					bad += "%s in %s; " % [box, room]
+	_check("the hill stays out of the hall, the cave and the cat's bench (%d parts) %s" % [parts, bad], parts > 15 and bad == "")
 	me.jump_to(Vector3(6, 0.05, -5.0))
 	await _walk(Vector3(6, 0, -11.5))
 	_check("you can walk into the rune room", me.global_position.z < -11.0)
@@ -116,6 +126,9 @@ func _initialize() -> void:
 			if i > 25:
 				high = maxf(high, me.global_position.y)
 		_check("the mushroom at %.1f m bounces you to %.1f m" % [cap[1], high], high > cap[1] + 1.8)
+
+	var branch := Transform3D(Basis.from_scale(Vector3(3, 1.5, 3)), Vector3(-9.5, 7, -65))
+	_check("no tree hangs over a mushroom", LairForest._over_a_mushroom([branch]) and not LairForest._over_a_mushroom([branch.translated(Vector3(-15, 0, 0))]))
 
 	# The wisp's way round the trees, between all its hiding places
 	var began := Time.get_ticks_usec()

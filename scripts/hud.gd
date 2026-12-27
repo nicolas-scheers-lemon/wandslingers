@@ -109,7 +109,7 @@ func _fill_book(wand: String) -> void:
 
 ## You are busy with something, so keys and portals should do nothing.
 func is_busy() -> bool:
-	return game.keeper.is_reading() or _pause.visible or _waiting.visible
+	return game.keeper.is_reading() or game.talk.writing or _pause.visible or _waiting.visible
 
 
 ## Nothing in the way while you read.
@@ -287,7 +287,7 @@ func _build_pause() -> void:
 	box.add_child(_slider("Lens", sounds.lens(), sounds.set_lens))
 	box.add_child(_slider("Noise", sounds.noise(), sounds.set_noise))
 	var help := Label.new()
-	help.text = "\n%s  walk    Space  jump\nHold and draw, click to cast\nClick with nothing ready  slap\nRight click  use what you found\n%s  other wand    %s  use\n%s  wake a dummy" % [_move_keys(), key_name(KEY_Q), key_name(KEY_E), key_name(KEY_T)]
+	help.text = "\n%s  walk    Space  jump\nHold and draw, click to cast\nClick with nothing ready  slap\nRight click  use what you found\n%s  other wand    %s  use\n%s  write in the air    %s  wake a dummy" % [_move_keys(), key_name(KEY_Q), key_name(KEY_E), key_name(KEY_T), key_name(KEY_F)]
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	help.add_theme_font_size_override("font_size", 20)
 	help.add_theme_color_override("font_color", Color(INK, 0.8))

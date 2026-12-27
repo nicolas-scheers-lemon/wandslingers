@@ -124,6 +124,30 @@ func _initialize() -> void:
 	await _cast(me, "fireball", Vector3(0.5, 0, 0))
 	await create_timer(1.0).timeout
 	_check("a fireball burns it up", game._zones.is_empty())
+	# Every attack kills somebody else's, and lets go of whoever it holds
+	for spell in ["spark", "fireball", "ice", "lightning", "boulder", "air_slash", "soul_drain", "bloodthorn", "quake", "fire_ring"]:
+		await _place(9, -3.4 if spell in ["quake", "fire_ring", "bloodthorn"] else -6)
+		await _cast(me, "snapjaw", Vector3(0, 0, -2))
+		await _cast(bot, spell, Vector3(0, 0.2, -2))
+		await create_timer(1.1).timeout
+		_check("%s kills it" % spell, game._zones.values().filter(func(z: Zone) -> bool: return z.spell == "snapjaw").is_empty())
+		for zone: Zone in game._zones.values():
+			game.server_remove_zone(zone.id)
+	await _place(9, -6)
+	await _cast(me, "snapjaw", Vector3(0, 0, -2))
+	await _cast(me, "spark", Vector3(0, 0.2, -2))
+	await create_timer(1.0).timeout
+	_check("your own shots spare your own", game._zones.size() == 1)
+	await _cast(bot, "spark", Vector3(0, 1.6, 9))
+	await create_timer(0.7).timeout
+	_check("and a shot well over it does too", game._zones.size() == 1)
+	await _place(6, -2)
+	await _cast(me, "snapjaw", Vector3(0, 0, -2))
+	await create_timer(0.8).timeout
+	_check("caught", bot.root_time > 0.5)
+	game.server_cast(bot.peer_id, "spark", bot.global_position, 0.5)
+	await create_timer(0.15).timeout
+	_check("a shot at your feet sets you free", bot.root_time == 0.0 and game._zones.is_empty())
 	await _place(6, -6)
 	bot.root_time = 5.0
 	await _cast(bot, "blink", Vector3(4, 0, -6))

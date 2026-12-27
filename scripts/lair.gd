@@ -296,7 +296,10 @@ func _cave(root: Node3D) -> void:
 		shades.append(_material(Color(0.2 * tint, 0.19 * tint, 0.25 * tint)))
 	var box := BoxMesh.new()
 	_solid_box(root, Vector3(12.0, 0.3, 12.6), shades[0], Vector3(CAVE.x, -0.16, -HALF.y - 6.3))
-	_solid_box(root, Vector3(12.0, 0.4, 12.2), shades[0], Vector3(CAVE.x, 4.9, -HALF.y - 6.5))
+	# Its roof stays inside the hill; see lair_grounds.gd
+	_add(root, _cone(5.5, 5.5, 0.4, 20), shades[0], Vector3(CAVE.x, 4.9, CAVE.z))
+	_collider(root, _tube_shape(5.5, 0.4), Vector3(CAVE.x, 4.9, CAVE.z))
+	_solid_box(root, Vector3(7.0, 0.4, 3.0), shades[0], Vector3(CAVE.x, 4.9, -HALF.y - 1.9))
 	# Walls of leaning slabs, with a gap where you come in
 	var count := 20
 	for i in count:
@@ -304,7 +307,7 @@ func _cave(root: Node3D) -> void:
 		if absf(wrapf(angle, -PI, PI)) < 0.5:
 			continue
 		var out := _on_circle(angle, 1.0)
-		_solid_box(root, Vector3(2.0, 5.6, 1.2), shades[i % 3], CAVE + out * (CAVE_SIZE + 0.5 + rocks.randf_range(-0.15, 0.25)) + Vector3.UP * 2.3, Vector3(rocks.randf_range(-3, 5), rad_to_deg(angle) + rocks.randf_range(-9, 9), rocks.randf_range(-7, 7)))
+		_solid_box(root, Vector3(2.0, 5.6, 0.7), shades[i % 3], CAVE + out * (CAVE_SIZE + 0.25 + rocks.randf_range(-0.15, 0.25)) + Vector3.UP * 2.3, Vector3(rocks.randf_range(-3, 5), rad_to_deg(angle) + rocks.randf_range(-9, 9), rocks.randf_range(-7, 7)))
 		for k in 3:  # rubble along the foot, thinner higher up
 			var where := CAVE + _on_circle(angle + rocks.randf_range(-0.14, 0.14), CAVE_SIZE - 0.05 + 0.1 * k) + Vector3.UP * k * rocks.randf_range(1.0, 1.7)
 			_add(root, box, shades[(i + k + 1) % 3], where, Vector3(rocks.randf_range(0, 90), rocks.randf_range(0, 90), rocks.randf_range(0, 90)), Vector3.ONE * rocks.randf_range(0.5, 1.0) * (1.0 - 0.12 * k))

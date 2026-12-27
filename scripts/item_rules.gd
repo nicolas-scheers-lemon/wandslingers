@@ -167,6 +167,8 @@ func server_use(id: int, target: Vector3) -> void:
 			p.mana = 100.0
 		"mushroom":
 			p.small_time = data.duration
+		"seed":
+			game.crew.server_plant(p, target)
 		"tome":
 			server_open_void(id, target, lerpf(0.8, 1.25, skill))  # never enough to kill a healthy mage
 		_:
@@ -232,12 +234,13 @@ func server_open_void(caster: int, where: Vector3, power: float) -> void:
 				# At the rim you can still walk out of it; close by you cannot.
 				game._push.rpc(foe.peer_id, way / away * lerpf(3.6, 1.0, away / data.reach) * minf(1.0, away / 1.5))
 	game.keeper.smash(centre, data.splash)
+	game.server_kill_plants(centre, centre, data.splash, caster, "tome")
 	for foe in game.foes_of(caster):
 		var off := foe.distance_to_segment(centre, centre + Vector3.DOWN * 1.2)
 		if off < data.splash and game._open_between(centre, foe.chest_position()):
 			var out := ((foe.global_position - centre) * Vector3(1, 0, 1)).normalized()
 			game._push.rpc(foe.peer_id, out * 9.0 + Vector3.UP * 6.0)
-			game._server_damage(foe, data.damage * power * lerpf(1.0, 0.4, clampf(off / data.splash, 0.0, 1.0)), false, game.players.get(caster))
+			game._server_damage(foe, data.damage * power * lerpf(1.0, 0.4, clampf(off / data.splash, 0.0, 1.0)), false, game.players.get(caster), true)
 
 
 ## Moonstone: where it lands, a piece of the moon comes down a moment later.
@@ -253,11 +256,12 @@ func server_call_moon(caster: int, where: Vector3) -> void:
 	if now != _round or not game.round_active:
 		return
 	game.keeper.smash(where, data.splash * 0.6)
+	game.server_kill_plants(where, where, data.splash, caster, "moonstone")
 	for foe in game.foes_of(caster):
 		var away := foe.distance_to_segment(where, where + Vector3.UP * 2.0)
 		if away < data.splash:
 			game._push.rpc(foe.peer_id, ((foe.global_position - where) * Vector3(1, 0, 1)).normalized() * 6.0 + Vector3.UP * 4.0)
-			game._server_damage(foe, data.damage * lerpf(1.0, 0.4, clampf(away / data.splash, 0.0, 1.0)), false, game.players.get(caster))
+			game._server_damage(foe, data.damage * lerpf(1.0, 0.4, clampf(away / data.splash, 0.0, 1.0)), false, game.players.get(caster), true)
 
 
 # --- Every machine ---

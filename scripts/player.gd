@@ -5,7 +5,7 @@ extends CharacterBody3D
 const SPEED := 6.5
 const JUMP := 6.5
 ## Timers the server counts down and copies to everyone.
-const TIMERS: Array[String] = ["slow_time", "haste_time", "armor_time", "rune_time", "whirl_time", "cloak_time", "small_time", "briar_time", "root_time", "hot_time"]
+const TIMERS: Array[String] = ["slow_time", "haste_time", "armor_time", "rune_time", "whirl_time", "cloak_time", "small_time", "briar_time", "root_time", "hot_time", "blaze_time"]
 const GRAVITY := 16.0
 const EYES := Vector3(0, 1.7, 0)  # where the camera turns
 const HEAD := Vector3(0, 1.55, 0)
@@ -40,6 +40,8 @@ var hot_power := 1.0
 var whirl_time := 0.0  # whirlwind: leaps, floats down and shoves mages away
 var _landing: MeshInstance3D
 var _lost_for := 0.0  # how long the mage at this machine has not been able to see this one
+var blaze_time := 0.0  # the whirlwind is on fire; see NightShift.server_kindle
+var _topple: Tween
 var cloak_time := 0.0  # shade cloak: unseen
 var briar_time := 0.0  # briar coat: a third of every hit goes back
 var root_time := 0.0  # held by a snapjaw
@@ -66,10 +68,10 @@ var drawing := false
 var stroke := PackedVector2Array()
 var pressed_at := 0  # msec, when the current stroke began
 
-var _net_position: Vector3
+var _trail := PoseTrail.new()  # where a mage from another machine has been
+var _slip := Vector3.ZERO  # fades: how far we show them from where they are, after a jump
 var _motion := Vector3.ZERO  # measured velocity, so remote mages animate the same way
 var _last_position := Vector3.ZERO
-var _net_yaw := 0.0
 var _ignore_pose_until := 0
 var _pass_through := 0  # physics frames in which other mages cannot bump us
 var _next_grab := 0  # msec
@@ -89,10 +91,11 @@ var _bot_spot := Vector3.INF  # from where it can see a rival it cannot walk to
 var _bot_spot_age := 0.0
 var _bot_move := Vector3.ZERO
 
-@onready var pivot: Node3D = $CameraPivot
-@onready var arm: SpringArm3D = $CameraPivot/Arm
-@onready var camera: Camera3D = $CameraPivot/Arm/Camera
-@onready var model: MageModel = $Model
+# A pest has none of these.
+@onready var pivot: Node3D = get_node_or_null("CameraPivot")
+@onready var arm: SpringArm3D = get_node_or_null("CameraPivot/Arm")
+@onready var camera: Camera3D = get_node_or_null("CameraPivot/Arm/Camera")
+@onready var model: MageModel = get_node_or_null("Model")
 
 
 func setup(game_: Game, id: int, local: bool, bot: bool, look: int, outfit := {}) -> void:
@@ -144,8 +147,7 @@ func reset_to(where: Vector3, yaw: float) -> void:
 	_shove = Vector3.ZERO
 	_last_position = where
 	_motion = Vector3.ZERO
-	_net_position = where
-	_net_yaw = yaw
+	_trail.clear()
 	cancel_stroke()
 	equip([])
 	hold_item("", 0)
@@ -158,6 +160,11 @@ func can_act() -> bool:
 	return game.round_active and not down
 
 
+## Fallen in the Night Shift, and waiting for a friend: you float about, but can only draw your own rune.
+func is_soul() -> bool:
+	return down and not is_bot and game.crew.on and game.round_active
+
+
 ## Out of the round: others walk and shoot over you, and you watch them until the next one.
 func fall() -> void:
 	down = true
@@ -165,12 +172,17 @@ func fall() -> void:
 	loaded = ""
 	show_loaded("")
 	collision_layer = 0
-	create_tween().tween_property(model, "rotation:x", PI / 2, 0.5)
+	_topple = create_tween()
+	_topple.tween_property(model, "rotation:x", PI / 2, 0.5)
+	if game.crew.on:  # and what is left of you gets up again
+		_topple.tween_property(model, "rotation:x", 0.0, 0.7).set_delay(0.6)
 
 
 ## Once the duel is over.
 func get_up() -> void:
 	if down:
+		if _topple:
+			_topple.kill()
 		_stand()
 		create_tween().tween_property(model, "rotation:x", 0.0, 0.4)
 
@@ -185,7 +197,7 @@ func _stand() -> void:
 func _watch(delta: float) -> void:
 	var best: Player = null
 	for other: Player in game.players.values():
-		if not other.down and (best == null or other.global_position.distance_to(global_position) < best.global_position.distance_to(global_position)):
+		if not other.down and not other is Pest and (best == null or other.global_position.distance_to(global_position) < best.global_position.distance_to(global_position)):
 			best = other
 	if best and game.round_active:
 		pivot.global_position = pivot.global_position.lerp(best.global_position + EYES, minf(1.0, delta * 5.0))
@@ -226,6 +238,15 @@ func chest_position() -> Vector3:
 	return global_position + Vector3.UP * body_size()
 
 
+## How high the top of this mage is, in the world, and how wide.
+func crown() -> float:
+	return global_position.y + 1.75 * body_size()
+
+
+func girth() -> float:
+	return 0.4 * body_size()
+
+
 ## Distance from this mage's body surface to a line segment (negative = inside).
 func distance_to_segment(a: Vector3, b: Vector3) -> float:
 	var size := body_size()
@@ -242,9 +263,11 @@ func _process(delta: float) -> void:
 		hidden = true  # or your own hat would be in the way
 	model.visible = not hidden
 	model.scale = Vector3.ONE * lerpf(model.scale.x, body_size(), minf(1.0, delta * 9.0))
-	model.set_ghostly(cloak_time > 0.0 and is_local)
+	model.set_ghostly(cloak_time > 0.0 and is_local or is_soul())
+	model.position.y = lerpf(model.position.y, 0.35 + 0.1 * sin(Time.get_ticks_msec() / 400.0) if is_soul() else 0.0, minf(1.0, delta * 3.0))
 	$Shield.visible = shield > 0.0 and not hidden
 	_auras.show_for(armor_time > 0.0 and not hidden, whirl_time > 0.0 and not hidden, rune_time > 0.0 and not hidden, briar_time > 0.0 and not hidden, hot_time > 0.0 and not hidden)
+	_auras.set_alight(blaze_time > 0.0)
 	_show_lights(delta, hidden)
 	if _tome:
 		_tome.show_state(delta, tome_open and not hidden and not down, tome_read, tome_rune)
@@ -262,7 +285,7 @@ func _show_lights(delta: float, hidden: bool) -> void:
 
 
 func _look_for_others(delta: float) -> void:
-	var foggy := can_act() and not game.in_lair
+	var foggy := can_act() and not game.in_lair and not game.crew.on  # you never lose sight of a friend
 	for other: Player in game.players.values():
 		if other != self:
 			other._lost_for = other._lost_for + delta if foggy and not can_see(other) else 0.0
@@ -282,7 +305,7 @@ func can_see(other: Player) -> bool:
 
 func _physics_process(delta: float) -> void:
 	if is_local:
-		if down:
+		if down and not is_soul():
 			_watch(delta)
 		_look_for_others(delta)
 		_show_landing_spot()
@@ -293,23 +316,20 @@ func _physics_process(delta: float) -> void:
 	if is_bot and multiplayer.is_server():
 		_bot_think(delta)
 		for id: int in game.listeners():
-			_sync_pose.rpc_id(id, global_position, rotation.y)
+			_sync_pose.rpc_id(id, Engine.get_physics_frames(), global_position, rotation.y)
 	elif is_local:
 		var input := Vector2.ZERO
-		if (can_act() or game.match_over and not down) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not game.keeper.is_reading():
+		if (can_act() or is_soul() or game.match_over and not down) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not game.keeper.is_reading() and not game.talk.writing:
 			input = Input.get_vector("left", "right", "forward", "back")
-			if Input.is_action_just_pressed("jump"):
+			if Input.is_action_just_pressed("jump") and not down:
 				jump()
 		_move(basis * Vector3(input.x, 0, input.y), delta)
 		_reach_for_wand()
 		_reach_for_item()
 		for id: int in game.listeners():
-			_sync_pose.rpc_id(id, global_position, rotation.y)
+			_sync_pose.rpc_id(id, Engine.get_physics_frames(), global_position, rotation.y)
 	else:
-		if global_position.distance_to(_net_position) > 4.0:
-			global_position = _net_position
-		global_position = global_position.lerp(_net_position, minf(1.0, delta * 18.0))
-		rotation.y = lerp_angle(rotation.y, _net_yaw, minf(1.0, delta * 18.0))
+		_follow(delta)
 	var measured := (global_position - _last_position) / delta
 	_last_position = global_position
 	if measured.length() < 20.0:  # ignore blinks
@@ -318,7 +338,7 @@ func _physics_process(delta: float) -> void:
 
 ## An empty slot fills as you walk past; with two wands you press a key, so you never lose one by accident.
 func _reach_for_wand() -> void:
-	if not can_act() or Time.get_ticks_msec() < _next_grab:
+	if not can_act() or game.talk.writing or Time.get_ticks_msec() < _next_grab:
 		return
 	var stand := game.stand_near(global_position, SWAP_RANGE)
 	if stand < 0:
@@ -335,7 +355,7 @@ func _reach_for_wand() -> void:
 
 ## Walk over an item with a free hand to take it, or press the key to trade.
 func _reach_for_item() -> void:
-	if not can_act() or Time.get_ticks_msec() < _next_item:
+	if not can_act() or game.talk.writing or Time.get_ticks_msec() < _next_item:
 		return
 	var spot := game.items.nearest(global_position, SWAP_RANGE)
 	if spot < 0:
@@ -416,6 +436,9 @@ func switch_to(new_slot: int) -> void:
 
 
 func _move(direction: Vector3, delta: float) -> void:
+	if is_soul() and game.climb.on:
+		game.climb.drift(self, direction, delta)
+		return
 	var speed := SPEED * (0.5 if slow_time > 0.0 else 1.0) * (Spells.DATA.skate.boost if haste_time > 0.0 else Spells.DATA.hotfoot.boost if hot_time > 0.0 else 1.0) * (0.6 if drawing else 1.0) * (0.0 if root_time > 0.0 else 1.0)
 	var target := direction * speed
 	target += _shove
@@ -456,7 +479,7 @@ func push(force: Vector3) -> void:
 ## or the other mage would seem to snap back onto the spot you just landed on.
 func jump_to(where: Vector3) -> void:
 	global_position = where
-	_net_position = where
+	_trail.clear()
 	_ignore_pose_until = Time.get_ticks_msec() + 250
 	velocity = Vector3.ZERO
 	_shove = Vector3.ZERO
@@ -472,15 +495,29 @@ func _pass_mages() -> void:
 
 func _keep_in_arena() -> void:
 	var here := game.arena.confine(global_position)
-	global_position = Vector3(here.x, clampf(here.y, game.arena.floor_y, 60.0), here.z)
+	global_position = Vector3(here.x, clampf(here.y, game.arena.floor_y, game.arena.ceiling), here.z)
 
 
-@rpc("authority", "call_remote", "unreliable_ordered")
-func _sync_pose(where: Vector3, yaw: float) -> void:
+## Not "ordered": Steam makes such messages wait for lost ones, and then they all come at once. The frame number
+## puts them in order instead.
+@rpc("authority", "call_remote", "unreliable")
+func _sync_pose(frame: int, where: Vector3, yaw: float) -> void:
 	if Time.get_ticks_msec() < _ignore_pose_until:
 		return
-	_net_position = where
-	_net_yaw = yaw
+	var fresh := _trail.is_empty()
+	_trail.add(frame, where, yaw)
+	if fresh:
+		_slip = global_position - where
+
+
+## Moves a mage from another machine along their trail.
+func _follow(delta: float) -> void:
+	var pose := _trail.play(delta)
+	if pose.is_empty():
+		return
+	_slip = _slip.lerp(Vector3.ZERO, minf(1.0, delta * 12.0)) if _slip.length() < PoseTrail.LEAP else Vector3.ZERO
+	global_position = pose.where + _slip
+	rotation.y = pose.yaw
 
 
 # --- Drawing and casting (local player only) ---
@@ -501,7 +538,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			if event.pressed:
 				game.set_mouse_captured(true)
-		elif event.pressed and can_act():
+		elif event.pressed and (can_act() or is_soul()):
 			drawing = true
 			stroke = PackedVector2Array([Vector2.ZERO])
 			pressed_at = Time.get_ticks_msec()
@@ -519,7 +556,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _look(motion: Vector2) -> void:
-	if down:
+	if down and not is_soul():
 		pivot.rotation.y -= motion.x * MOUSE_SENSITIVITY
 	else:
 		rotate_y(-motion.x * MOUSE_SENSITIVITY)
@@ -550,6 +587,15 @@ func finish_stroke() -> void:
 		return
 	if length < TAP_LENGTH:
 		slap()
+		return
+	var soul := game.crew.soul_near(self)
+	if soul:  # a rune that you and the ghost both draw
+		var rune := Cauldron.judge(drawn, game.crew.souls[soul])
+		if rune.spell != "":
+			game.hud.show_result(drawn, rune)
+			game.crew.request_raise.rpc_id(1, soul)
+			return
+	if down:
 		return
 	if item == "tome" and tome_open and not tome_ready():
 		var rune := Cauldron.judge(drawn, tome_rune)
@@ -760,6 +806,10 @@ func _bot_think(delta: float) -> void:
 			jump()
 	if item == "boots" and not is_on_floor() and velocity.y < 0.5 and randf() < 0.04:
 		jump()  # and perhaps once more from the top
+	if game.hunt.danger(self) < 7.0:  # run!
+		var away := (global_position - game.hunt.hunter.global_position) * Vector3(1, 0, 1)
+		_bot_move = _walk_to(game.arena.confine(global_position + away.normalized().rotated(Vector3.UP, 0.5) * 7.0), delta)
+		_bot_turn = 0.0
 	_move(_bot_move, delta)
 	_bot_slap -= delta
 	if _bot_slap <= 0.0 and sees and to_enemy.length() < Game.SLAP.reach:

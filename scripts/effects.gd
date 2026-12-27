@@ -80,29 +80,9 @@ static func burst(parent: Node3D, where: Vector3, color: Color, radius: float) -
 	p.create_tween().tween_callback(p.queue_free).set_delay(1.0)
 
 
-## Coins jump out of you, then drop into your purse.
-static func coins(parent: Node3D, where: Vector3, count: int) -> void:
-	var p := CPUParticles3D.new()
-	var coin := CylinderMesh.new()
-	coin.top_radius = 0.09
-	coin.bottom_radius = 0.09
-	coin.height = 0.03
-	coin.radial_segments = 8
-	coin.material = glow(Color(0.75, 0.5, 0.1))
-	p.mesh = coin
-	p.one_shot = true
-	p.explosiveness = 0.85
-	p.amount = clampi(count, 1, 24)
-	p.lifetime = 0.9
-	p.direction = Vector3.UP
-	p.spread = 28.0
-	p.initial_velocity_min = 3.0
-	p.initial_velocity_max = 4.6
-	p.angle_max = 360.0
-	p.gravity = Vector3(0, -9, 0)
-	p.position = where  # before it starts, or the first bits come out in the wrong place
-	parent.add_child(p)
-	p.create_tween().tween_callback(p.queue_free).set_delay(1.4)
+## Money changes hands. No coins in it, or you would run after those.
+static func glint(parent: Node3D, where: Vector3) -> void:
+	SpellLooks._once(parent, where, SpellLooks._spray(SpellLooks._gem(), [Color(1.3, 1.1, 0.6), Color(1.0, 0.7, 0.2)], 7, 0.28, 0.045, 1.2, 2.2, Vector3.ZERO))
 
 
 ## Two spells grinding into each other: long streaks in both colours, flying off all round.

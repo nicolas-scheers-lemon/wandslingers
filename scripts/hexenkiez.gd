@@ -52,6 +52,8 @@ func _init() -> void:
 	prize = "kebab"
 	prize_spot = Vector3(-17.7, 0, 0)  # by the back wall of the shop
 	corners = [Vector3(-6.8, 0, 14.5), Vector3(6.8, 0, -14.5), Vector3(6.8, 0, 14.5), Vector3(-6.8, 0, -14.5)]
+	hunter = "bouncer"
+	hunter_doors = [Vector3(0, 0, 18.0), Vector3(0, 0, -18.0)]
 	test_stands = []
 	for i in 7:
 		test_stands.append(_on_circle(TAU * (i + 0.5) / 7.0, 3.2))
@@ -237,12 +239,14 @@ func _nightclub(root: Node3D) -> void:
 		var tall := _rng.randf_range(1.3, 1.9)
 		_guest(club, Vector3(0.4 - i * 1.8 + _rng.randf_range(-0.25, 0.25), TERRACE, 3.4 + _rng.randf_range(-0.4, 0.4)), tall, who, hats[i % hats.size()], _rng.randf_range(-9, 9))
 	# He has never once smiled
-	var bouncer := Vector3(5, TERRACE, 2.6)
-	_add(club, box, who, bouncer + Vector3(0, 1.9, 0), Vector3.ZERO, Vector3(2.5, 2.4, 1.0))
-	_add(club, box, who, bouncer + Vector3(0, 0.5, 0), Vector3.ZERO, Vector3(1.6, 1.0, 0.9))
-	_add(club, _blob(), who, bouncer + Vector3(0, 3.5, 0), Vector3.ZERO, Vector3.ONE * 1.15)
-	_add(club, _cone(0.95, 0.95, 0.12, 12), who, bouncer + Vector3(0, 3.85, 0))
-	_add(club, _cone(0.05, 0.55, 1.2, 8), who, bouncer + Vector3(0, 4.4, 0))
+	double = Node3D.new()
+	double.position = Vector3(5, TERRACE, 2.6)
+	club.add_child(double)
+	_add(double, box, who, Vector3(0, 1.9, 0), Vector3.ZERO, Vector3(2.5, 2.4, 1.0))
+	_add(double, box, who, Vector3(0, 0.5, 0), Vector3.ZERO, Vector3(1.6, 1.0, 0.9))
+	_add(double, _blob(), who, Vector3(0, 3.5, 0), Vector3.ZERO, Vector3.ONE * 1.15)
+	_add(double, _cone(0.95, 0.95, 0.12, 12), who, Vector3(0, 3.85, 0))
+	_add(double, _cone(0.05, 0.55, 1.2, 8), who, Vector3(0, 4.4, 0))
 	_beam_light = ShaderMaterial.new()
 	_beam_light.shader = preload("res://shaders/searchlight.gdshader")
 	for i in 4:

@@ -39,13 +39,13 @@ func _burn() -> void:
 	var data: Dictionary = Spells.DATA.hotfoot
 	var now := Time.get_ticks_msec() / 1000.0
 	for foe: Player in game.players.values():
-		if foe.down or now < _scorched.get(foe.peer_id, 0.0):
+		if foe.down or (foe is Pest and not (foe as Pest).solid()) or now < _scorched.get(foe.peer_id, 0.0):
 			continue
 		for mark in prints:
 			var gap: Vector3 = foe.global_position - mark.where
-			if mark.by != foe.peer_id and absf(gap.y) < 0.5 and Vector2(gap.x, gap.z).length() < data.radius:
+			if mark.by != foe.peer_id and (foe is Pest or not game.crew.on) and absf(gap.y) < 0.5 and Vector2(gap.x, gap.z).length() < data.radius:
 				_scorched[foe.peer_id] = now + BURN_EVERY
-				game._server_damage(foe, data.damage * BURN_EVERY * mark.power, mark.power > 1.25, game.players.get(mark.by))
+				game._server_damage(foe, data.damage * BURN_EVERY * mark.power, mark.power > 1.25, game.players.get(mark.by), true)
 				break
 		if not game.round_active:
 			return  # that was the last of them

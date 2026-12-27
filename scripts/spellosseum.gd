@@ -25,6 +25,7 @@ var emperor: MageModel
 var _crowd: ShaderMaterial
 var _thrown: Array[CPUParticles3D] = []  # roses, and whatever else they had with them
 var _thumb: Node3D
+var _bars := {}  # the gates that open, by side
 var _eyes: Array[Node3D] = []  # behind the gates
 var _travertine: ShaderMaterial
 var _marble: ShaderMaterial
@@ -39,6 +40,8 @@ var _roar: AudioStreamPlayer
 func _init() -> void:
 	tune = "gladiators"
 	radius = SAND
+	hunter = "lion"
+	hunter_doors = [Vector3(0, 0, 19.6), Vector3(0, 0, -19.6)]
 	spawns = [Vector3(0, 0, 16.5), Vector3(0, 0, -16.5)]
 	# On the balcony, on the grate in the middle, and by the rubble.
 	stands = [BALCONY, Vector3.ZERO, Vector3(12.0, 0, 0)]
@@ -85,6 +88,17 @@ func _build(root: Node3D) -> void:
 			_brazier(root, _on_circle(angle, 23.9) + Vector3.UP * WALL)
 	for side: float in [1.0, -1.0]:
 		_brazier(root, Vector3(-23.2, WALL, 4.2 * side))
+
+
+## The gate sinks into the sand. The crowd knows what that means.
+func witching(on: bool, door: Vector3) -> void:
+	for side: float in _bars:
+		var up := not on or signf(door.z) != side
+		if up and is_zero_approx(_bars[side].position.y):
+			continue
+		_bars[side].create_tween().tween_property(_bars[side], "position:y", 0.0 if up else -2.75, 1.0 if up else 5.0)
+	if on:
+		cheer(1.0)
 
 
 ## The crowd watches the duel itself: every machine works out for itself what there is to cheer for.
@@ -460,10 +474,13 @@ func _gate(root: Node3D, side: float) -> void:
 		_solid_box(gate, Vector3(0.7, 2.6, 0.7), _marble, Vector3(1.9 * x, 1.3, -0.1))
 	_solid_box(gate, Vector3(5.0, 0.6, 0.8), _marble, Vector3(0, 2.75, -0.1))
 	_add(gate, _cone(0.0, 0.5, 0.6, 4), _marble, Vector3(0, 3.25, -0.1), Vector3(0, 45, 0))
+	var bars := Node3D.new()
+	gate.add_child(bars)
+	_bars[side] = bars
 	for i in 7:
-		_add(gate, _cone(0.05, 0.05, 2.5, 5), _iron, Vector3(-1.35 + i * 0.45, 1.25, -0.18))
+		_add(bars, _cone(0.05, 0.05, 2.5, 5), _iron, Vector3(-1.35 + i * 0.45, 1.25, -0.18))
 	for y: float in [0.6, 1.4, 2.1]:
-		_add(gate, BoxMesh.new(), _iron, Vector3(0, y, -0.18), Vector3.ZERO, Vector3(3.1, 0.09, 0.07))
+		_add(bars, BoxMesh.new(), _iron, Vector3(0, y, -0.18), Vector3.ZERO, Vector3(3.1, 0.09, 0.07))
 	for beast: Array in [[Vector2(-0.75, 1.1), 0.17, Color(1.0, 0.75, 0.1)], [Vector2(0.7, 1.55), 0.24, Color(1.0, 0.25, 0.08)], [Vector2(0.25, 0.75), 0.1, Color(0.5, 1.0, 0.3)]]:
 		var look := Node3D.new()
 		look.position = Vector3(beast[0].x, beast[0].y, -0.09)

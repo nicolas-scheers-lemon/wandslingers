@@ -52,6 +52,12 @@ func _initialize() -> void:
 	await _leap(Vector3(0, 0, 1.5))
 	_check("and the next one starts afresh (%.1f)" % (100.0 - bot.health), absf(100.0 - bot.health - close) < 1.0)
 
+	# Coming down on somebody's head
+	bot.shield = 0.0
+	await _leap(Vector3.ZERO + Vector3(0, 0, 0.2), true)
+	_check("landing on a head hurts more, once a leap (%.1f)" % (100.0 - bot.health), 100.0 - bot.health > close + 1.0 and 100.0 - bot.health < 30.0)
+	_check("and throws you up again (%.1f m)" % _again, _again > 1.0)
+
 	# Blink, aimed with the crosshair
 	for goal: Array in [
 			["far down the street", Vector3(-1, 0, 13), Vector3(-1, 0, -5), Vector3(-1, 0, -5)],
@@ -126,16 +132,21 @@ func _initialize() -> void:
 
 
 var _top := 0.0
+var _again := 0.0
 
-func _leap(bot_at: Vector3) -> void:
+func _leap(bot_at: Vector3, under := false) -> void:
 	me.jump_to(Vector3.ZERO)
-	bot.jump_to(bot_at)
+	bot.jump_to(bot_at + Vector3.BACK * (6.0 if under else 0.0))
 	bot.health = 100.0
 	await _cast(me, "leap")
 	_top = 0.0
 	for i in 100:
 		await physics_frame
 		_top = maxf(_top, me.global_position.y)
+		if under and i == 25:  # it walks in under you
+			bot.jump_to(bot_at)
+		if under and bot.health < 100.0:
+			_again = maxf(_again, me.velocity.y)
 
 
 func _look_at(spot: Vector3) -> void:

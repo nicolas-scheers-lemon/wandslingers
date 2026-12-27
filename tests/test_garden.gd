@@ -41,6 +41,39 @@ func _initialize() -> void:
 	await _walk(Vector3(-5.4, 0, -4.5))
 	await create_timer(0.9).timeout
 	_check("and back in, where it is dark as before", me.global_position.z > -5.0 and lair._outside == 0.0 and is_equal_approx(lair._air.fog_depth_end, 20.0))
+
+	# The swing: jump on it, stand on it while it goes there and back, and step off
+	var beam := LairGrounds.CROOKED + LairGrounds.SWING
+	var seat := func() -> Vector3: return lair._swing.global_transform * (Vector3.DOWN * (LairGrounds.SWING_LONG - 0.04))
+	me.jump_to(Vector3(beam.x, 0.05, beam.z + 1.6))
+	for i in 10:
+		me._move(Vector3.ZERO, 1.0 / 60.0)
+		await physics_frame
+	me.velocity.y = Player.JUMP
+	for i in 60:
+		var way: Vector3 = (seat.call() - me.global_position) * Vector3(1, 0, 1)
+		me._move(way.limit_length(1.0) if me.global_position.y > 0.9 or me.velocity.y < 0.0 else Vector3.ZERO, 1.0 / 60.0)
+		await physics_frame
+	var worst := 0.0
+	var front := -INF
+	var back := INF
+	for i in 440:
+		me._move(Vector3.ZERO, 1.0 / 60.0)
+		await physics_frame
+		worst = maxf(worst, me.global_position.distance_to(seat.call()))
+		front = maxf(front, me.global_position.z)
+		back = minf(back, me.global_position.z)
+	_check("you can stand on the swing (never more than %.2f m off)" % worst, worst < 0.35)
+	_check("and it takes you along (%.2f m)" % (front - back), front - back > 0.6)
+	for i in 70:
+		me._move(Vector3.BACK, 1.0 / 60.0)
+		await physics_frame
+	_check("and you can step off", me.global_position.y < 0.15)
+	var beat := LairGrounds.swing_beat()
+	var told := garden.state()
+	LairGrounds.swing_start += 2500
+	Garden.adopt(told)
+	_check("friends see it swing alike", absi(LairGrounds.swing_beat() - beat) < 50)
 	me.is_local = true
 	me.set_physics_process(true)
 

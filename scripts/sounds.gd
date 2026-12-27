@@ -16,6 +16,7 @@ const EFFECTS := {
 	"hop": preload("res://audio/hop.wav"),
 	"void": preload("res://audio/void.wav"),
 	"page": preload("res://audio/page.wav"),
+	"scratch": preload("res://audio/scratch.wav"),
 	"heal": preload("res://audio/heal.wav"),
 	"blink": preload("res://audio/blink.wav"),
 	"ready": preload("res://audio/ready.wav"),
@@ -40,6 +41,30 @@ const EFFECTS := {
 	"boing": preload("res://audio/boing.wav"),
 	"chime": preload("res://audio/chime.wav"),
 	"shriek": preload("res://audio/shriek.wav"),
+	"toll": preload("res://audio/toll.wav"),
+	"heart": preload("res://audio/heart.wav"),
+	"stomp": preload("res://audio/stomp.wav"),
+	"spur": preload("res://audio/spur.wav"),
+	"grunt": preload("res://audio/grunt.wav"),
+	"rattle": preload("res://audio/rattle.wav"),
+	"whisper": preload("res://audio/whisper.wav"),
+	"moan": preload("res://audio/moan.wav"),
+	"howl": preload("res://audio/howl.wav"),
+	"snarl": preload("res://audio/snarl.wav"),
+	"lion": preload("res://audio/lion.wav"),
+	"cackle": preload("res://audio/cackle.wav"),
+	"squeak": preload("res://audio/squeak.wav"),
+	"clank": preload("res://audio/clank.wav"),
+	"gong": preload("res://audio/gong.wav"),
+	"rooster": preload("res://audio/rooster.wav"),
+	"clunk": preload("res://audio/clunk.wav"),
+	"taiko": preload("res://audio/taiko.wav"),
+	"oni": preload("res://audio/oni.wav"),
+	"meow": preload("res://audio/meow.wav"),
+	"yip": preload("res://audio/yip.wav"),
+	"coo": preload("res://audio/coo.wav"),
+	"flap": preload("res://audio/flap.wav"),
+	"boil": preload("res://audio/boil.wav"),
 	"purr": preload("res://audio/purr.wav"),
 	"splash": preload("res://audio/splash.wav"),
 	"pluck": preload("res://audio/pluck.wav"),
@@ -82,11 +107,15 @@ const MUSIC := {
 	"showdown": preload("res://audio/showdown.wav"),
 	"techno": preload("res://audio/techno.wav"),
 	"gladiators": preload("res://audio/gladiators.wav"),
+	"shrine": preload("res://audio/shrine.wav"),
+	"neon": preload("res://audio/neon.wav"),
 }
 
 var _music := {}
 var _drawing: AudioStreamPlayer
+var _crossing: Tween
 var _settings := ConfigFile.new()
+var _muffle: AudioEffectLowPassFilter
 
 
 func _ready() -> void:
@@ -112,11 +141,43 @@ func _process(delta: float) -> void:
 
 
 func play_music(tune: String) -> void:
+	if _crossing:
+		_crossing.kill()
 	for other: String in _music:
+		_music[other].volume_db = -9.0
 		if other != tune:
 			_music[other].stop()
 	if not _music[tune].playing:
 		_music[tune].play()
+
+
+## One tune fades into the other.
+func cross_to(tune: String) -> void:
+	if _music[tune].playing and _music[tune].volume_db > -12.0:
+		return
+	if _crossing:
+		_crossing.kill()
+	_crossing = create_tween().set_parallel()
+	if not _music[tune].playing:
+		_music[tune].volume_db = -40.0
+		_music[tune].play()
+	_crossing.tween_property(_music[tune], "volume_db", -9.0, 1.6)
+	for other: String in _music:
+		if other != tune and _music[other].playing:
+			_crossing.tween_property(_music[other], "volume_db", -50.0, 2.4)
+			_crossing.tween_callback(_music[other].stop).set_delay(2.4)
+
+
+## The music as if from behind a door, and dragging its feet: 0 is as it should be, 1 is all the way.
+func hush(much: float) -> void:
+	var bus := AudioServer.get_bus_index("Music")
+	if _muffle == null:
+		_muffle = AudioEffectLowPassFilter.new()
+		AudioServer.add_bus_effect(bus, _muffle)
+	AudioServer.set_bus_effect_enabled(bus, AudioServer.get_bus_effect_count(bus) - 1, much > 0.0)
+	_muffle.cutoff_hz = 9000.0 * pow(0.05, much)
+	for tune: String in _music:
+		_music[tune].pitch_scale = 1.0 - 0.12 * much
 
 
 ## How far into the tune your ears are, in seconds.

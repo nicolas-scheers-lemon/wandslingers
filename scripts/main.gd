@@ -24,8 +24,12 @@ const ARENAS: Array[Dictionary] = [
 	{"name": "Hexenkiez", "scene": preload("res://scenes/hexenkiez.tscn")},
 	{"name": "Spellosseum", "scene": preload("res://scenes/spellosseum.tscn")},
 	{"name": "Wizard's Lair", "scene": preload("res://scenes/lair.tscn")},
+	{"name": "Night Garden", "scene": preload("res://scenes/night_garden.tscn")},
+	{"name": "Monkey Road", "scene": preload("res://scenes/monkey_road.tscn")},
 ]
-const LAIR := 6  # the last arena is home, not a place to duel
+const LAIR := 6  # home. You duel in the arenas before it
+const NIGHT := 7  # and guard the cauldron together in this one; see night_shift.gd
+const CLIMB := 8  # or climb out of the mist together; see climb.gd
 ## Coins. Online duels pay double.
 const ROUND_COINS := 15
 const WIN_COINS := 40
@@ -74,6 +78,13 @@ var _session := 0  # bumped on leave/restart so stale timers do nothing
 @onready var keeper: LairKeeper = LairKeeper.new()
 @onready var items: ItemRules = ItemRules.new()
 @onready var footprints: Footprints = Footprints.new()
+@onready var hunt: Hunt = Hunt.new()
+@onready var night: NightShift = NightShift.new()
+@onready var climb: Climb = Climb.new()
+@onready var talk: AirTalk = AirTalk.new()
+## Whichever of those two you are in: there you are all on one side.
+var crew: NightShift:
+	get: return climb if _arena_shown == CLIMB else night
 @onready var effects: Node3D = $Effects
 @onready var sounds: Sounds = $Sounds
 
@@ -89,6 +100,18 @@ func _ready() -> void:
 	footprints.game = self
 	footprints.name = "Footprints"
 	add_child(footprints)
+	hunt.game = self
+	hunt.name = "Hunt"
+	add_child(hunt)
+	night.game = self
+	night.name = "Night"
+	add_child(night)
+	climb.game = self
+	climb.name = "Climb"
+	add_child(climb)
+	talk.game = self
+	talk.name = "Talk"
+	add_child(talk)
 	hud.leave_pressed.connect(leave.bind(""))
 	steam.game = self
 	steam.name = "Steam"
@@ -116,6 +139,17 @@ func _ready() -> void:
 			test_wands()
 		elif arg.begins_with("--try-items="):
 			try_items(arg.trim_prefix("--try-items=").split(","))
+		elif arg.begins_with("--hunt-after="):
+			hunt.after = maxf(1.0, float(arg.trim_prefix("--hunt-after=")))
+		elif arg.begins_with("--bosses"):
+			night.only_bosses(arg.trim_prefix("--bosses").trim_prefix("="))
+			_server_start_night()
+		elif arg.begins_with("--night"):
+			night.first = clampi(int(arg.trim_prefix("--night").trim_prefix("=")), 1, NightShift.WAVES)
+			_server_start_night()
+		elif arg.begins_with("--climb"):
+			climb.begin_at(arg.trim_prefix("--climb").trim_prefix("="))
+			_server_start_night(CLIMB)
 		elif arg == "--host":
 			host()
 		elif arg == "--practice":
@@ -126,7 +160,7 @@ func _ready() -> void:
 
 ## Physical keys, so WASD sits in the same place on AZERTY (ZQSD) and other layouts.
 func _setup_input() -> void:
-	var keys := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "rematch": KEY_R, "swap": KEY_E, "dummy": KEY_T, "switch": KEY_Q, "slot1": KEY_1, "slot2": KEY_2, "home": KEY_B}
+	var keys := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "jump": KEY_SPACE, "rematch": KEY_R, "swap": KEY_E, "dummy": KEY_F, "talk": KEY_T, "switch": KEY_Q, "slot1": KEY_1, "slot2": KEY_2, "home": KEY_B}
 	for action: String in keys:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
@@ -443,6 +477,7 @@ func _goodbye(id: int) -> void:
 	_settled.erase(id)
 	_stepped_in.clear()
 	scores.erase(id)
+	crew.forget_soul(id)
 	keeper.start_over()
 	var guest: Player = players.get(id)
 	if guest:
@@ -518,6 +553,35 @@ func _step(to: String) -> void:
 	_server_new_round()
 
 
+## Someone rang the bell in the garden. Once all of you stand around it, the shift begins.
+func _server_ring(place := LairGrounds.BELL, where := NIGHT) -> void:
+	var ids: Array = company.keys() if together() else [1]
+	for id: int in ids:
+		if not players.has(id) or players[id].global_position.distance_to(place) > 6.0:
+			return
+	for id in multiplayer.get_peers():  # somebody is on the doorstep
+		if not company.has(id):
+			return
+	var session := _session
+	await get_tree().create_timer(1.6).timeout
+	if session == _session and in_lair:
+		night.parade.clear()
+		climb.begin_at("")
+		_server_start_night(where)
+
+
+func _server_start_night(where := NIGHT) -> void:
+	var ids: Array = company.keys() if together() else [1]
+	_stepped_in.clear()
+	_loadouts.clear()
+	var dressed := {}
+	for id: int in ids:
+		_loadouts[id] = company[id].loadout if together() else profile.loadout.duplicate()
+		dressed[id] = company[id].outfit if together() else profile.outfit
+	_start_match.rpc(ids, false, where, false, dressed)
+	_server_new_round()
+
+
 @rpc("authority", "call_local", "reliable")
 func _portal_hums(id: int, to: String) -> void:
 	keeper.waiting[id] = to
@@ -577,6 +641,10 @@ func ask_garden(what: String, which: int) -> void:
 func _ask_garden(what: String, which: int) -> void:
 	if multiplayer.is_server() and in_lair and keeper.garden.allows(what, which):
 		_garden_event.rpc(what, which, _sender(), randi())
+		if what == "ring":
+			_server_ring()
+		elif what == "climb":
+			_server_ring(LairGrounds.TORII, CLIMB)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -729,6 +797,9 @@ func _clear_world() -> void:
 	_projectiles.clear()
 	_zones.clear()
 	footprints.clear()
+	hunt.clear()
+	night.clear()
+	climb.clear()
 
 
 @rpc("authority", "call_local", "reliable")
@@ -741,7 +812,7 @@ func _start_match(ids: Array, with_bot: bool, arena_index: int, test_mode: bool,
 	_show_arena(arena_index)
 	_place_stands(arena.test_stands if training else arena.stands)
 	items.lay_out(arena)
-	if with_bot and multiplayer.is_server():
+	if (with_bot or arena.hunter != "") and multiplayer.is_server():
 		_make_nav()
 	scores.clear()
 	for i in ids.size():
@@ -762,8 +833,12 @@ func local_player() -> Player:
 func foes_of(id: int) -> Array[Player]:
 	var out: Array[Player] = []
 	var me: Player = players.get(id)
+	var wild := id == 0 or me is Pest  # at night you are all on the same side
 	for other: Player in players.values():
-		if other == me or other.down or (me and me.is_bot and other.is_bot):
+		if crew.on:
+			if other.down or (other is Pest) == wild or (other is Pest and not (other as Pest).solid()):
+				continue
+		elif other == me or other.down or (me and me.is_bot and other.is_bot):
 			continue
 		if in_lair and me and absf(other.global_position.y - me.global_position.y) > 3.0:
 			continue
@@ -800,6 +875,9 @@ func foe_ahead(caster: Player) -> Player:
 # --- Rounds ---
 
 func _server_new_round() -> void:
+	crew.clear()  # or what is left of the last one would get a place too
+	if climb.on:
+		climb.server_lay()  # a new road every time
 	_last_cast.clear()
 	_next_gust.clear()
 	_leaps.clear()
@@ -836,12 +914,15 @@ func _prepare_round(new_scores: Dictionary, wands: Array, loadouts: Dictionary, 
 	_projectiles.clear()
 	_zones.clear()
 	footprints.clear()
+	hunt.clear()
+	night.clear()
+	climb.clear()
 	var i := 0
 	for p: Player in players.values():
 		var spot: Vector3 = arena.spawns[i] if _fighters().size() <= 2 and i < 2 else arena.corners[seats[i] % arena.corners.size()]
 		if training and p.is_bot:
 			spot = p.post
-		p.reset_to(spot, atan2(spot.x, spot.z))
+		p.reset_to(spot, arena.looks_from(spot))
 		p.equip(loadouts.get(p.peer_id, []))
 		i += 1
 	for k in stands.size():
@@ -860,6 +941,7 @@ func _begin_round() -> void:
 @rpc("authority", "call_local", "reliable")
 func _end_round(winner: int, new_scores: Dictionary, final: bool) -> void:
 	round_active = false
+	hunt.over()
 	scores = new_scores
 	match_over = final
 	for p: Player in players.values():
@@ -937,7 +1019,7 @@ func earn(coins: int) -> void:
 	if coins > 0:
 		profile.earn(coins)
 		if local_player():
-			Effects.coins(effects, local_player().chest_position(), coins)
+			Effects.glint(effects, local_player().chest_position())
 		if in_lair:
 			keeper._restock()
 		sounds.play("coin", -5.0)
@@ -970,7 +1052,7 @@ func _physics_process(delta: float) -> void:
 	_clash_shots()
 	for p: Player in players.values():
 		if round_active:
-			p.mana = minf(100.0, p.mana + MANA_REGEN * delta * (4.0 if training else 1.0))
+			p.mana = minf(100.0, p.mana + MANA_REGEN * delta * (4.0 if training else 1.5 if crew.on else 1.0))
 			if training:
 				p.health = minf(100.0, p.health + 6.0 * delta)
 		var timers := PackedFloat32Array()
@@ -984,6 +1066,8 @@ func _physics_process(delta: float) -> void:
 		p.shield_time = maxf(0.0, p.shield_time - delta)
 		if p.shield_time <= 0.0:
 			p.shield = 0.0
+		if p is Pest:  # see NightShift._tell_where
+			continue
 		for id: int in listeners():
 			_sync_stats.rpc_id(id, p.peer_id, p.health, p.mana, p.shield, timers)
 
@@ -1043,7 +1127,7 @@ func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> vo
 		if spell == "snapjaw":
 			place = _planting_spot(caster, target, data.reach)
 			for old: Zone in _zones.values():
-				if old.spell == spell and old.caster == id:
+				if old.spell == spell and old.caster == id and not old.seeded():
 					server_remove_zone(old.id)
 		_spawn_zone.rpc(_next_zone, id, spell, place, caster.rotation.y, power)
 		return
@@ -1061,9 +1145,11 @@ func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> vo
 			if enemy:
 				to = enemy.chest_position()
 			_show_bolt.rpc(from, to)
+			server_kill_plants(from, to, 0.35, id, spell)
 			keeper.smash(to, 0.8)
 			if enemy:
 				_server_damage(enemy, data.damage * power, critical, caster)
+				crew.server_arc(enemy, data.damage * power * 0.7, caster)
 		"shield":
 			caster.shield = data.absorb * power
 			caster.shield_time = data.duration
@@ -1090,13 +1176,14 @@ func server_cast(id: int, spell: String, target: Vector3, accuracy: float) -> vo
 		"quake":
 			_show_quake.rpc(caster.global_position)
 			keeper.smash(caster.global_position, data.radius)
+			server_kill_plants(caster.global_position, caster.global_position, data.radius, id, spell)
 			for enemy in foes_of(id):
 				# Jumping over the shockwave, standing well above or below it, or stone skin avoids it.
 				if enemy.global_position.distance_to(caster.global_position) < data.radius \
 						and absf(enemy.global_position.y - caster.global_position.y) < 2.0 and not enemy.is_airborne() and enemy.armor_time <= 0.0:
 					enemy.slow_time = maxf(enemy.slow_time, data.slow * power)
 					_push.rpc(enemy.peer_id, Vector3.UP * 5.5)
-					_server_damage(enemy, data.damage * power, critical, caster)
+					_server_damage(enemy, data.damage * power, critical, caster, true)
 		"swap":
 			var enemy := foe_ahead(caster)
 			if enemy:
@@ -1145,6 +1232,9 @@ func server_slap(id: int) -> void:
 			least = flat.length()
 	_show_slap.rpc(id, target.peer_id if target else 0)
 	keeper.smash(p.global_position + ahead * 1.1 + Vector3.UP * 0.4, 0.7)
+	if hunt.in_the_way(p.chest_position(), p.chest_position() + ahead * 1.4, 0.2, id):
+		hunt.server_shove(ahead, 5.0)
+		hunt._flinch.rpc()
 	if target:
 		if target.armor_time <= 0.0:
 			_push.rpc(target.peer_id, ahead * SLAP.knock + Vector3.UP * 1.5)
@@ -1172,6 +1262,10 @@ func _launch(spell: String, from: Vector3, target: Vector3) -> Vector3:
 func _watch_leap(id: int) -> void:
 	var leap: Dictionary = _leaps[id]
 	var p: Player = players[id]
+	var was: float = leap.get("high", p.global_position.y)
+	leap.high = p.global_position.y
+	if leap.aloft and leap.high < was and _stomp(p, leap, was):
+		return
 	if p.is_airborne():
 		leap.aloft = true
 	elif leap.aloft:
@@ -1180,27 +1274,55 @@ func _watch_leap(id: int) -> void:
 		var where := p.global_position
 		_show_landing.rpc(where)
 		keeper.smash(where, data.splash * 0.6)
+		server_kill_plants(where, where, data.splash, id, "leap")
 		for foe in foes_of(id):
 			var near: float = 1.0 - maxf(0.0, foe.distance_to_segment(where, where)) / data.splash
 			if near > 0.0 and _open_between(where + Vector3.UP * 0.5, foe.chest_position()):
-				_server_damage(foe, data.damage * leap.power * near, leap.critical, p)
+				_server_damage(foe, data.damage * leap.power * near, leap.critical, p, true)
 	if Time.get_ticks_msec() / 1000.0 > leap.until:
 		_leaps.erase(id)
+
+
+## Coming down on somebody's head, in the air or not. It throws you up again, so you can go on to the next one, but every
+## bounce is weaker than the one before.
+func _stomp(p: Player, leap: Dictionary, was: float) -> bool:
+	var data: Dictionary = Spells.DATA.leap
+	for foe in foes_of(p.peer_id):
+		var top := foe.crown()
+		var gap := foe.global_position - p.global_position
+		if was < top - 0.35 or p.global_position.y > top + 0.15 or Vector2(gap.x, gap.z).length() > foe.girth() + 0.45:
+			continue
+		var where := Vector3(foe.global_position.x, top, foe.global_position.z)
+		_show_stomp.rpc(where)
+		_push.rpc(p.peer_id, Vector3.UP * data.bounce)
+		var power: float = leap.power
+		leap.power *= 0.6
+		leap.high = p.global_position.y
+		leap.until = Time.get_ticks_msec() / 1000.0 + 8.0
+		if leap.power < 0.2:
+			_leaps.erase(p.peer_id)
+		_server_damage(foe, data.stomp * power, leap.critical, p, true)
+		return true
+	return false
 
 
 ## Whirlwind: anyone who comes close is shoved off, unless they wear stone skin.
 func _blow_away(caster: Player) -> void:
 	var data: Dictionary = Spells.DATA.whirlwind
 	var now := Time.get_ticks_msec() / 1000.0
+	var reach: float = NightShift.BLAZE.reach if caster.blaze_time > 0.0 else data.reach
+	hunt.server_gust(caster.global_position, reach, data.knock)
 	for foe in foes_of(caster.peer_id):
 		var gap := foe.global_position - caster.global_position
-		if gap.length() > data.reach or foe.armor_time > 0.0 or now < _next_gust.get(foe.peer_id, 0.0):
+		if gap.length() > reach or foe.armor_time > 0.0 or now < _next_gust.get(foe.peer_id, 0.0):
 			continue
 		_next_gust[foe.peer_id] = now + GUST_EVERY
 		gap.y = 0.0
 		var away := gap.normalized() if gap.length() > 0.01 else -caster.basis.z
 		_show_burst.rpc(foe.chest_position(), "whirlwind", 0.8)
 		_push.rpc(foe.peer_id, away * data.knock + Vector3.UP * 3.0)
+		if caster.blaze_time > 0.0:
+			_server_damage(foe, NightShift.BLAZE.damage, false, caster, true)
 
 
 ## Rune Shield: the shot flies back at whoever cast it, for the mana it cost them. Too little left? Then the shield
@@ -1214,8 +1336,8 @@ func server_deflect(projectile: Projectile, by: Player) -> bool:
 	by.mana -= price
 	var from := projectile.global_position
 	var owner_mage: Player = players.get(projectile.caster)
-	if owner_mage:
-		_deflect_projectile.rpc(projectile.id, by.peer_id, from, _launch(projectile.spell, from, owner_mage.chest_position()))
+	var back := owner_mage.chest_position() if owner_mage else hunt.hunter.chest() if hunt.hunter else from - projectile.velocity
+	_deflect_projectile.rpc(projectile.id, by.peer_id, from, _launch(projectile.spell, from, back))
 	return true
 
 
@@ -1295,7 +1417,7 @@ func server_remove_zone(id: int) -> void:
 
 func server_burn_projectiles(owner_id: int, centre: Vector3, radius: float) -> void:
 	for p in _projectiles.values():
-		if is_instance_valid(p) and p.caster != owner_id and p.global_position.distance_to(centre) < radius:
+		if is_instance_valid(p) and p.caster != owner_id and not (crew.on and p.caster) and p.global_position.distance_to(centre) < radius:
 			_show_burst.rpc(p.global_position, p.spell, 0.5)
 			_remove_projectile.rpc(p.id)
 
@@ -1307,7 +1429,7 @@ func _clash_shots() -> void:
 		for j in i:
 			var a: Projectile = flying[i]
 			var b: Projectile = flying[j]
-			if a.caster == b.caster or Items.shot(a.spell).has("creeps") or Items.shot(b.spell).has("creeps") or not _projectiles.has(a.id) or not _projectiles.has(b.id):
+			if a.caster == b.caster or (crew.on and a.caster and b.caster) or Items.shot(a.spell).has("creeps") or Items.shot(b.spell).has("creeps") or not _projectiles.has(a.id) or not _projectiles.has(b.id):
 				continue
 			# Both moved during the last step, so look for the moment in it when they were closest.
 			var apart := a.before - b.before
@@ -1362,28 +1484,67 @@ func server_projectile_hit(projectile: Projectile, where: Vector3, direct: Playe
 		var near: float = 1.0 - maxf(0.0, foe.distance_to_segment(where, where)) / data.splash
 		if foe != direct and near > 0.0 and _open_between(blast, foe.chest_position()):
 			hurt[foe] = data.damage * power * SPLASH_SHARE * near
-	if spell == "fireball":
-		for zone: Zone in _zones.values():
-			if zone.spell == "snapjaw" and zone.global_position.distance_to(where) < data.splash:
-				server_remove_zone(zone.id)
+			if data.has("slow") and foe is Pest:
+				foe.slow_time = data.slow
+	if direct is Pest and (direct as Pest).kind == "pumpkin" and data.splash >= 2.5:  # that is a blast as well
+		hurt[direct] *= SPLASH_SHARE
+	server_kill_plants(blast, blast, data.splash, projectile.caster, spell)
 	keeper.smash(where, data.splash * 0.6)
 	_remove_projectile.rpc(projectile.id)
 	_show_burst.rpc(where, spell, data.get("burst", data.splash * 0.6))
 	for target: Player in hurt:
 		var before := target.health
-		_server_damage(target, hurt[target], Spells.is_critical(projectile.accuracy), owner_mage)
+		_server_damage(target, hurt[target], Spells.is_critical(projectile.accuracy), owner_mage, target != direct or data.splash >= 2.5)
 		if data.has("leech") and owner_mage and not owner_mage.down and target.health < before:
 			owner_mage.health = minf(100.0, owner_mage.health + (before - target.health) * data.leech)
 			_show_burst.rpc(owner_mage.chest_position(), "heal", 0.6)
+
+
+## The Snapjaw nearest to the start of this line that is no friend of "by", or null.
+func plant_in_the_way(from: Vector3, to: Vector3, reach: float, by: int) -> Zone:
+	var best: Zone = null
+	if crew.on:  # they are all yours
+		return null
+	for zone: Zone in _zones.values():
+		if zone.spell == "snapjaw" and zone.caster != by and _to_plant(zone, from, to) < reach \
+				and (best == null or from.distance_to(zone.global_position) < from.distance_to(best.global_position)):
+			best = zone
+	return best
+
+
+func _to_plant(zone: Zone, from: Vector3, to: Vector3) -> float:
+	var heart := zone.global_position + Vector3.UP * 0.25
+	return maxf(0.0, Geometry3D.get_closest_point_to_segment(heart, from, to).distance_to(heart) - 0.45)
+
+
+## Any attack kills the Snapjaws of others and frees whoever they hold. Your own only burn in a fireball, or you
+## would free a mage by hitting them.
+func server_kill_plants(from: Vector3, to: Vector3, reach: float, by: int, spell: String) -> void:
+	hunt.server_struck(from, to, reach, by, spell)
+	if crew.on:
+		return
+	for zone: Zone in _zones.values():
+		if zone.spell != "snapjaw" or (zone.caster == by and spell != "fireball"):
+			continue
+		var heart := zone.global_position + Vector3.UP * 0.4
+		if _to_plant(zone, from, to) >= reach or not _open_between(Geometry3D.get_closest_point_to_segment(heart, from, to) + Vector3.UP * 0.1, heart):
+			continue
+		if zone.caster != by and is_instance_valid(zone.prey):
+			zone.prey.root_time = 0.0
+		server_remove_zone(zone.id)
 
 
 func _open_between(from: Vector3, to: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 1)).is_empty()
 
 
-## "by" is whoever did it, who may prick themselves on a Briar Coat.
-func _server_damage(target: Player, amount: float, critical := false, by: Player = null) -> void:
+## "by" is whoever did it, who may prick themselves on a Briar Coat. A blast is harm from the air or the ground
+## around the target, which is all an armoured pumpkin minds.
+func _server_damage(target: Player, amount: float, critical := false, by: Player = null, blast := false) -> void:
 	if not round_active:
+		return
+	if target is Pest:
+		crew.server_hurt(target, amount, critical, by, blast)
 		return
 	target.cloak_time = 0.0
 	if target.armor_time > 0.0:
@@ -1394,6 +1555,8 @@ func _server_damage(target: Player, amount: float, critical := false, by: Player
 	target.shield -= absorbed
 	target.health = maxf(0.0, target.health - (amount - absorbed))
 	_show_damage.rpc(target.peer_id, amount - absorbed, critical)
+	if by and by != target:
+		hunt.server_note(by.peer_id, target.peer_id, amount)
 	if target.health > 0.0:
 		if back > 0.0 and by and by != target:
 			_show_burst.rpc(by.chest_position(), "briar", 0.5)
@@ -1411,8 +1574,12 @@ func _server_damage(target: Player, amount: float, critical := false, by: Player
 
 ## The round ends when one mage is left standing.
 func _check_round(last_down := 0) -> void:
+	if crew.on:
+		crew.server_count()
+		return
 	var standing := players.values().filter(func(p: Player) -> bool: return not p.down)
 	if standing.size() > 1:
+		hunt.server_death()
 		return
 	if standing.is_empty():
 		standing = players.values().filter(func(p: Player) -> bool: return p.peer_id != last_down)
@@ -1491,6 +1658,14 @@ func _show_landing(where: Vector3) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
+func _show_stomp(where: Vector3) -> void:
+	Effects.shockwave(effects, where, Spells.DATA.leap.color, 1.4)
+	SpellLooks.impact(effects, where, "leap", 0.8)
+	sounds.play_at("stomp", where, 2.0)
+	sounds.play_at("slap", where)
+
+
+@rpc("authority", "call_local", "reliable")
 func _show_slap(id: int, target: int) -> void:
 	var p: Player = players.get(id)
 	if p == null:
@@ -1500,7 +1675,8 @@ func _show_slap(id: int, target: int) -> void:
 	if hit == null:
 		sounds.play_at("throw", p.chest_position(), -6.0)
 		return
-	hit.model.get_slapped()
+	if not hit is Pest:
+		hit.model.get_slapped()
 	Effects.burst(effects, hit.global_position + Vector3.UP * 1.35 * hit.body_size(), Color(1.0, 0.85, 0.6), 0.45)
 	sounds.play_at("slap", hit.chest_position())
 
@@ -1556,6 +1732,7 @@ func _remove_zone(id: int) -> void:
 			sounds.play_at("hit_ice", z.global_position + Vector3.UP)
 		elif z.spell == "snapjaw":
 			SpellLooks.impact(effects, z.global_position + Vector3.UP * 0.4, "snapjaw", 0.8)
+			sounds.play_at("hit_bloodthorn", z.global_position)
 		z.queue_free()
 
 
