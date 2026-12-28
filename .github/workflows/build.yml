@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: build
-  cancel-in-progress: false
+  cancel-in-progress: true  # the newest one counts
 
 permissions:
   contents: read
@@ -62,17 +62,10 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # Open each build on the real thing before handing it out.
+  # Open the Windows build on the real thing before handing it out. Not the Mac one: GitHub is out of Macs too often.
   try:
     needs: build
-    strategy:
-      fail-fast: false
-      # An Intel Mac, because GitHub is often out of the newer ones. The Mac build runs on both.
-      matrix:
-        include:
-          - { os: windows-latest, zip: Wandslingers-Windows.zip, game: ./Wandslingers.exe }
-          - { os: macos-15-intel, zip: Wandslingers-Mac.zip, game: ./Wandslingers.app/Contents/MacOS/Wandslingers }
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 10
     defaults:
       run:
@@ -83,21 +76,17 @@ jobs:
           name: builds
       - name: Start the game
         env:
-          GAME: ${{ matrix.game }}
-          ZIP: ${{ matrix.zip }}
+          GAME: ./Wandslingers.exe
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then 7z x -y "$ZIP" > /dev/null; else unzip -q "$ZIP"; fi
-          if [ "$RUNNER_OS" = macOS ]; then codesign --verify --deep --strict Wandslingers.app; fi
+          7z x -y Wandslingers-Windows.zip > /dev/null
           log="$RUNNER_TEMP/game.log"
           code=0
           "$GAME" --headless --log-file "$log" --quit-after 300 -- --steam || code=$?
           if [ $code -ne 0 ]; then
             echo "::error::The game stopped with code $code. $(tail -n 15 "$log" 2>&1 | tr '\n' ' ')"
-            if [ "$RUNNER_OS" = Windows ]; then
-              for dll in $(objdump -p "$GAME" | sed -n 's/.*DLL Name: //p'); do
-                [ -e "/c/Windows/System32/$dll" ] || echo "::error::Windows here has no $dll"
-              done
-            fi
+            for dll in $(objdump -p "$GAME" | sed -n 's/.*DLL Name: //p'); do
+              [ -e "/c/Windows/System32/$dll" ] || echo "::error::Windows here has no $dll"
+            done
             exit 1
           fi
           cat "$log"
