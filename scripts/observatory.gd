@@ -174,9 +174,15 @@ func visit(me: Player, pressed: bool, tag: WoodenTag, key: String) -> void:
 		tag.hang(_brother.position + Vector3.UP * 2.9, key)
 		if pressed:
 			ask("fly")
-	elif NOOK.has_point(Vector2(at.x, at.z)) and at.y < 1.0 and at.y > -1.0 and me.is_on_floor() and not LairTower.in_tower(at) and Time.get_ticks_msec() - _asked_lift > 3000:
+	elif me.is_on_floor() and _is_stuck(at) and Time.get_ticks_msec() - _asked_lift > 3000:
 		_asked_lift = Time.get_ticks_msec()  # you jumped off on the wrong side
 		ask("fetch")
+
+
+## Down behind the tower. The doorway is in that corner as well, but from there you can walk.
+func _is_stuck(at: Vector3) -> bool:
+	var in_door := absf(at.x - LairTower.TOWER.x) < LairTower.TOWER_DOOR / 2.0 + 0.5 and at.z < LairTower.TOWER.z
+	return NOOK.has_point(Vector2(at.x, at.z)) and absf(at.y) < 1.0 and not in_door and not LairTower.in_tower(at)
 
 
 func _read_letter(me: Player) -> void:

@@ -372,8 +372,8 @@ func _shop(_delta: float) -> void:
 		return
 	var key := game.hud.key_name(KEY_E)
 	var pressed := Input.is_action_just_pressed("swap")
-	if me.global_position.distance_to(NightGarden.BELL) < 1.7:
-		game.keeper.tag.hang(NightGarden.BELL + Vector3.UP * 3.0, key)
+	if me.global_position.distance_to(NightGarden.BELL_POST) < 1.7:
+		game.keeper.tag.hang(NightGarden.BELL_POST + Vector3.UP * 3.0, key)
 		if pressed:
 			_request_wave.rpc_id(1)
 		return
@@ -590,13 +590,13 @@ func _toll(delta: float) -> void:
 		_bells -= 1
 		_next_bell = NightBell.BEAT
 		(game.arena as NightGarden).bell.ring()
-		game.sounds.play_at("toll", NightGarden.BELL + Vector3.UP * 2.0, 2.0)
+		game.sounds.play_at("toll", NightGarden.BELL_POST + Vector3.UP * 2.0, 2.0)
 
 
 @rpc("authority", "call_local", "reliable")
 func _rung() -> void:
 	(game.arena as NightGarden).bell.ring()
-	game.sounds.play_at("chime", NightGarden.BELL + Vector3.UP * 2.0)
+	game.sounds.play_at("chime", NightGarden.BELL_POST + Vector3.UP * 2.0)
 
 
 @rpc("authority", "call_local", "reliable")

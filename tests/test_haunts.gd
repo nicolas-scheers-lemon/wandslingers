@@ -6,6 +6,7 @@ var game: Game
 var me: Player
 var places: Dictionary
 var failed := 0
+var carried := ""  # by an owl nobody asked
 
 
 func _initialize() -> void:
@@ -43,7 +44,13 @@ func _ways() -> void:
 		await _still(20)
 		_check("there is room at %s (%s)" % [spot[0], me.global_position.snapped(Vector3.ONE * 0.1)], LairPlace.flat(me.global_position, spot[1]) < 0.3 and absf(me.global_position.y) < 0.2)
 	# Up the tower
-	me.jump_to(LairTower.TOWER + Vector3(0, 0.1, -7.0))
+	for side: float in [0.5, -0.5, 0.0]:  # in at the door, slowly, on either side of the middle
+		me.jump_to(LairTower.TOWER + Vector3(side, 0.1, -7.0))
+		for i in 200:
+			me._move(Vector3(0, 0, 0.35), 1.0 / 60.0)
+			await physics_frame
+			_mind_owls()
+		_check("in at the door, %.2f from the middle (%s)" % [side, me.global_position.snapped(Vector3.ONE * 0.1)], LairTower.in_tower(me.global_position))
 	await _walk(LairTower.TOWER + Vector3(0, 0, -3.6))
 	var way: Array[Vector3] = []
 	for i in range(0, 25):
@@ -65,7 +72,13 @@ func _ways() -> void:
 	me.jump_to(LairCliffs.HIDEOUT + Vector3(0, 0.2, 0))
 	await _still(20)
 	_check("the smugglers' cave has a floor (%s)" % me.global_position.snapped(Vector3.ONE * 0.1), absf(me.global_position.y) < 0.4 and LairCliffs.in_hideout(me.global_position))
+	_check("and no owl carried you off%s" % carried, carried == "")
 	me.is_local = true
+
+
+func _mind_owls() -> void:
+	if me.holder != null and carried == "":
+		carried = " (it did at %s)" % me.global_position.snapped(Vector3.ONE * 0.1)
 
 
 func _rules() -> void:
@@ -380,6 +393,7 @@ func _walk(to: Vector3) -> void:
 			return
 		me._move(way.normalized(), 1.0 / 60.0)
 		await physics_frame
+		_mind_owls()
 
 
 func _still(frames: int) -> void:

@@ -21,7 +21,7 @@ func _initialize() -> void:
 	me.global_position = LairGrounds.BELL + Vector3(1.0, 0.1, -0.5)
 	await _frames(20)
 	_check("the bell at home shows its tag", game.keeper.tag.visible)
-	game.ask_garden("ring", 0)
+	await _press_e()
 	await create_timer(1.0).timeout
 	_check("it rings first", game.in_lair)
 	await create_timer(1.2).timeout
@@ -183,7 +183,10 @@ func _initialize() -> void:
 	await _alone()
 	night._queue.clear()
 	await _until(func() -> bool: return night.resting, 2.0)
-	night._request_wave.rpc_id(1)
+	me.jump_to(NightGarden.BELL_POST + Vector3(1.0, 0.1, -0.8))
+	await _frames(20)
+	_check("the bell there shows its tag, right over it", game.keeper.tag.visible and Vector2(game.keeper.tag.global_position.x - game.arena.bell.global_position.x, game.keeper.tag.global_position.z - game.arena.bell.global_position.z).length() < 1.5)
+	await _press_e()
 	await create_timer(1.3).timeout
 	_check("ring the bell and the next wave comes at once", night.wave == 2 and not night.resting and game.arena._boil.is_empty() and night._wares.is_empty())
 	await _alone()
@@ -284,3 +287,11 @@ func _until(condition: Callable, seconds: float) -> void:
 func _check(what: String, ok: bool) -> void:
 	print("PASS " if ok else "FAIL ", what)
 	failed = failed or not ok
+
+
+## The real key, not only what it asks for.
+func _press_e() -> void:
+	Input.action_press("swap")
+	await _frames(2)
+	Input.action_release("swap")
+	await _frames(1)
