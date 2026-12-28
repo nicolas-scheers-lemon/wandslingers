@@ -2,6 +2,8 @@
 
 A 3D third-person duel between goofy mages who cast by drawing their spells.
 
+![A fox throws a fireball at a wolf, across the street from a kebab shop](docs/duel.jpg)
+
 ## Just want to play?
 
 Download the newest version from [Releases](../../releases/latest):
@@ -12,6 +14,15 @@ Download the newest version from [Releases](../../releases/latest):
   **System Settings > Privacy & Security** and choose **Open Anyway**.
 
 GitHub makes both again after every push to `main`, in about five minutes. You can follow it under **Actions**.
+
+## What it looks like
+
+| | |
+| :---: | :---: |
+| ![The hall of the lair, with the cauldron and the duel portal](docs/lair.jpg)<br>Your lair, where every trip starts | ![Fire and ice meet in the snow, under the northern lights](docs/rimehold.jpg)<br>A duel in Rimehold |
+| ![A square in the sky with cherry trees, high above a city at night](docs/road.jpg)<br>The Monkey Road, different every time | ![A skeleton as big as a building leans over a crossing in Shibuya](docs/skeleton.jpg)<br>Somebody who lives along it |
+| ![Liar's dice against a goat and a wolf](docs/tavern.jpg)<br>Liar's dice in the tavern | ![A sea serpent rises above a mage on a rock](docs/sea.jpg)<br>What lives in the sea |
+| ![A mage looks up at the telescope and the small worlds that hang above it](docs/observatory.jpg)<br>The observatory: pick a world for the duel | ![The face of a fox, with a tunnel of light in its eyes](docs/voyage.jpg)<br>On the way there |
 
 ## Working on the game
 
