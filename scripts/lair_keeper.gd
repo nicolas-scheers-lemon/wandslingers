@@ -65,7 +65,7 @@ func _show_off() -> void:
 		await get_tree().create_timer(0.9).timeout
 		if game.arena != lair:
 			return
-		var where := lair.trophies[i].global_position + Vector3.UP * 0.3
+		var where: Vector3 = lair.trophies[i].global_position + Vector3.UP * 0.3
 		SpellLooks.twinkle(game.effects, where, Color(1.0, 0.75, 0.3), 1.1)
 		game.sounds.play_at("critical", where)
 

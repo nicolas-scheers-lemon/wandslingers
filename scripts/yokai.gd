@@ -45,6 +45,7 @@ static func appear(game_: Game, id: int, what: String, luck: int) -> Yokai:
 	var p: Yokai = Daruma.new() if what == "daruma" else Gasha.new() if what == "gasha" else Yokai.new()
 	p.game = game_
 	p.kind = what
+	p.luck_ = luck
 	p.peer_id = id
 	p.name = str(id)
 	p.is_bot = true

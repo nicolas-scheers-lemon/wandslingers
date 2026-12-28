@@ -62,7 +62,7 @@ var mirror := SubViewport.new()  # what the mirror sees; the keeper turns it on 
 var slates: Array[Label3D] = []  # where the shops chalk up your coins
 var worlds: Array[Node3D] = []  # the duel portal and its stone, once for each arena
 var rose: RoseWindow  # it knows where the portal leads as well
-var trophies: Array[Node3D] = []  # one place for each arena
+var trophies := {}  # arena -> its place over the fire
 var altar_fire := Node3D.new()
 var _snuffed: Array[Light3D] = []  # lamps you cannot see from where you are
 var _below := true  # whether the cellar is lit
@@ -285,15 +285,16 @@ func _ways_out(root: Node3D) -> void:
 	_rng.state = after  # another arena must not move the rocks and trees outside
 
 
-## Your trophies, with a notch in the wood for every duel won there, up to ten.
+## Your trophies, with a notch in the wood for every time you won there, until it is gold.
 func show_trophies(wins: Dictionary) -> void:
-	for i in trophies.size():
+	for i: int in trophies:
 		for part in trophies[i].get_children():
 			part.free()
 		var won: int = wins.get(i, 0)
 		Trophies.build(trophies[i], i, won)
-		for k in mini(won, Trophies.GOLD_AT):
-			var notch := Vector3(((mini(won, Trophies.GOLD_AT) - 1) / 2.0 - k) * 0.036, -0.07, -0.275)
+		var most := mini(won, Trophies.gold_at(i))
+		for k in most:
+			var notch := Vector3(((most - 1) / 2.0 - k) * 0.036, -0.07, -0.275)
 			_add(trophies[i], BoxMesh.new(), _material(Color(0.95, 0.85, 0.65), 0.5), notch, Vector3(0, 0, 6 * sin(k * 2.3 + i)), Vector3(0.014, 0.085, 0.02))
 
 
@@ -599,7 +600,17 @@ func _furniture(root: Node3D) -> void:
 		place.position = MANTEL + Vector3((WORLDS.size() - 1) / 2.0 - i, 0, 0) * 0.565
 		place.scale = Vector3.ONE * 1.12
 		root.add_child(place)
-		trophies.append(place)
+		trophies[i] = place
+	# And a shelf of their own above those, for what you do together
+	var upper := Vector3(MANTEL.x, 3.02, 7.36)
+	_add(root, BoxMesh.new(), _wood, upper + Vector3(0, -0.07, 0), Vector3.ZERO, Vector3(1.8, 0.12, 0.62))
+	for side: float in [-1.0, 1.0]:
+		_add(root, BoxMesh.new(), _dark_wood, upper + Vector3(0.62 * side, -0.24, 0.02), Vector3(38, 0, 0), Vector3(0.12, 0.12, 0.44))
+		var place := Node3D.new()
+		place.position = upper + Vector3(0.42 * side, 0, 0)
+		place.scale = Vector3.ONE * 1.25
+		root.add_child(place)
+		trophies[Game.NIGHT if side > 0.0 else Game.CLIMB] = place
 	_glow_light(root, MANTEL + Vector3(0, 1.3, -1.1), Color(1.0, 0.78, 0.5), 1.3, 2.6)
 	for x: float in [1.0]:
 		_solid_box(root, Vector3(2.4, 3.0, 0.6), _dark_wood, Vector3(x, 1.5, 7.7))

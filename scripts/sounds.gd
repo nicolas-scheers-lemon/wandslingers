@@ -138,6 +138,7 @@ var _muffle: AudioEffectLowPassFilter
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS  # you can hear what the sliders do while the game is paused
 	_settings.load(SETTINGS)
 	if Engine.get_main_loop().get_script() != null:  # test scripts draw with a mouse of their own, in a window
 		_settings.set_value("hands", "mouse", 0.5)

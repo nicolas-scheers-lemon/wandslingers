@@ -87,7 +87,7 @@ To go straight to any of these: `-- --visit=tavern` (or `teacher`, `cards`, `dic
 With Steam open on both computers, your Steam friends who have the game running see your name on their own rune stone. They press E there,
 pick you with the arrow keys and press Enter, and appear on the altar in your lair. Until Wandslingers has its own place on Steam, it shows up there as
 "Spacewar", Valve's test game. Without Steam, use addresses (Tab turns the stone over): your stone shows yours, and the other writes it on theirs. Up to four mages fit. Stand in the same portal together to go there together; the last
-one standing wins the round, and afterwards you all come back to the same lair. Whoever arrives during a duel waits at the door until then. A visitor goes home by putting out the bowl. Steam works from anywhere. Addresses work on the same network; from different houses, forward
+one standing wins the round, and afterwards you all come back to the same lair. Whoever arrives during a duel waits at the door until then. On the Night Shift and the Monkey Road a friend can step in halfway, beside the cauldron or at your last hot spring; only during a boss fight do they wait. A visitor goes home by putting out the bowl. Steam works from anywhere. Addresses work on the same network; from different houses, forward
 UDP port 7777 on the host's router. You both need the same version of the game, so pull first; if they differ, a letter tells you.
 
 ## Where things are
@@ -114,7 +114,7 @@ UDP port 7777 on the host's router. You both need the same version of the game, 
 | `scripts/edition.gd`, `tools/stamp.gd` | Which version of the game this is, so two different ones do not play together |
 | `scripts/lair_place.gd`, `scripts/game_table.gd` | What all of those have in common: the host decides, everyone sees it |
 | `scripts/voyage.gd`, `shaders/odyssey.gdshaderinc` | The three seconds between worlds, and your face in them |
-| `scripts/trophies.gd` | What stands over the fire in the hall for each arena you have won in |
+| `scripts/trophies.gd` | What stands over the fire in the hall for each arena you have won in, each night you lasted and each climb to the top |
 | `scripts/animals.gd` | The animals a mage can be; the mirror at the tailor's changes yours |
 | `scripts/thrift.gd` | Leaves out what is too small or too far off to see, in every arena |
 | `scripts/picture.gd` | Draws the world small and blows it up at the end, which is what makes the game fast |

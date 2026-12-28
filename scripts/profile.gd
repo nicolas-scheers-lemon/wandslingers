@@ -11,7 +11,7 @@ var loadout: Array[String] = ["", ""]  # the wands you take into a duel
 var clothes: Array[String] = []  # from the tailor
 var outfit := Outfits.clean({})  # kind -> what you wear
 
-var wins := {}  # arena -> duels won there; see trophies.gd
+var wins := {}  # arena -> duels won there, or nights and climbs you saw the end of; see trophies.gd
 var fresh: Array[int] = []  # trophies you have not seen on the shelf yet
 
 var luck := 0  # what the tavern has won from you today, or lost when it is above zero
@@ -42,7 +42,7 @@ func earn(amount: int) -> void:
 func win(arena: int) -> void:
 	_load()
 	wins[arena] = wins.get(arena, 0) + 1
-	if wins[arena] in [1, Trophies.GOLD_AT]:
+	if wins[arena] in [1, Trophies.gold_at(arena)]:
 		fresh.append(arena)
 	_save()
 
@@ -173,11 +173,21 @@ static func clean_loadout(wands: Array) -> Array[String]:
 	return out
 
 
+## What you have, or if something went wrong while that was written, what you had just before. Null if there is nothing.
+func _whole_file() -> ConfigFile:
+	for path: String in [_path, _path + ".new", _path + ".old"]:
+		var file := ConfigFile.new()
+		if FileAccess.file_exists(path) and file.load(path) == OK and file.has_section("mage") \
+				and (path == _path or file.get_value("mage", "whole", false)):
+			return file
+	return null
+
+
 func _load() -> void:
 	if not _saving:
 		return
-	var file := ConfigFile.new()
-	if file.load(_path) != OK:
+	var file := _whole_file()
+	if file == null:
 		return
 	coins = maxi(0, int(file.get_value("mage", "coins", 0)))
 	owned.clear()
@@ -196,7 +206,7 @@ func _load() -> void:
 	var won: Variant = file.get_value("mage", "wins", {})
 	if won is Dictionary:
 		for arena: Variant in won:
-			if arena is int and arena >= 0 and arena < Game.LAIR and won[arena] is int and won[arena] > 0:
+			if arena is int and arena in Trophies.PLACES and won[arena] is int and won[arena] > 0:
 				wins[arena] = won[arena]
 	luck = int(file.get_value("mage", "luck", 0))
 	luck_day = int(file.get_value("mage", "luck_day", 0))
@@ -226,4 +236,11 @@ func _save() -> void:
 	file.set_value("mage", "dare_count", dare_count)
 	file.set_value("mage", "dare_paid", dare_paid)
 	file.set_value("mage", "taught", taught)
-	file.save(_path)
+	file.set_value("mage", "whole", true)  # the last line, so a file with this in it is not cut short
+	# Written beside the real one first: whatever happens on the way, one of them is good.
+	if file.save(_path + ".new") != OK:
+		return
+	var now := ConfigFile.new()
+	if FileAccess.file_exists(_path) and now.load(_path) == OK and now.get_value("mage", "whole", false):
+		DirAccess.rename_absolute(_path, _path + ".old")
+	DirAccess.rename_absolute(_path + ".new", _path)

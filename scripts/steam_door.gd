@@ -24,6 +24,7 @@ var _shown := false
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS  # friends can knock while you pause
 	# Tests and servers have no window, and should not turn up on Steam.
 	if DisplayServer.get_name() != "headless" or "--steam" in OS.get_cmdline_user_args():
 		_start()

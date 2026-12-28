@@ -3,6 +3,12 @@ class_name Trophies
 ## Win ten times and it turns to gold. Built standing on (0, 0, 0), facing -Z, about half a metre tall.
 
 const GOLD_AT := 10
+const PLACES: Array[int] = [0, 1, 2, 3, 4, 5, 7, 8]  # the arenas, the Night Shift and the Monkey Road
+
+
+## A whole night or a whole climb takes a good deal longer than a duel.
+static func gold_at(arena: int) -> int:
+	return GOLD_AT if arena < Game.LAIR else 3
 
 
 static func build(parent: Node3D, arena: int, wins: int) -> void:
@@ -22,7 +28,9 @@ static func build(parent: Node3D, arena: int, wins: int) -> void:
 		3: _globe(thing)
 		4: _kebab(thing)
 		5: _helmet(thing)
-	if wins >= GOLD_AT:
+		7: _brew(thing)
+		8: _gate(thing)
+	if wins >= gold_at(arena):
 		_gild(thing)
 
 
@@ -126,6 +134,57 @@ static func _helmet(to: Node3D) -> void:
 	for i in 6:  # the crest runs from front to back
 		var angle := -1.0 + i * 0.4
 		Items._put(to, BoxMesh.new(), _soft(Color(0.7, 0.07, 0.12), 0.35), Vector3(0, 0.27 + cos(angle) * 0.185, sin(angle) * 0.185), Vector3(rad_to_deg(angle), 0, 0), Vector3(0.045, 0.11, 0.085))
+
+
+## Night Shift: the cauldron you kept safe, and the rooster who said it was over.
+static func _brew(to: Node3D) -> void:
+	var iron := Items._matte(Color(0.13, 0.13, 0.17))
+	for i in 3:
+		var way := Vector3(sin(TAU * i / 3.0), 0, cos(TAU * i / 3.0)) * 0.1
+		Items._put(to, Items._tube(0.022, 0.014, 0.08, 5), iron, way + Vector3.UP * 0.04)
+	Items._put(to, Items._ball(0.155), iron, Vector3(0, 0.17, 0), Vector3.ZERO, Vector3(1, 0.85, 1))
+	Items._put(to, Items._tube(0.15, 0.13, 0.035, 12), iron, Vector3(0, 0.275, 0))
+	var brew := _soft(Color(0.3, 1.0, 0.4), 1.2)
+	Items._put(to, Items._tube(0.125, 0.125, 0.012, 12), brew, Vector3(0, 0.29, 0))
+	for spot: Vector3 in [Vector3(0.09, 0.3, 0.02), Vector3(-0.085, 0.3, 0.045), Vector3(-0.05, 0.297, -0.09)]:
+		Items._put(to, Items._ball(0.024), brew, spot)
+	var plume := Items._matte(Color(0.8, 0.72, 0.6))
+	var red := _soft(Color(0.8, 0.1, 0.1), 0.3)
+	Items._put(to, Items._ball(0.07), plume, Vector3(0, 0.355, 0.01), Vector3.ZERO, Vector3(0.85, 0.95, 1.2))
+	Items._put(to, Items._tube(0.03, 0.055, 0.12, 7), plume, Vector3(0, 0.42, -0.045), Vector3(-14, 0, 0))
+	Items._put(to, Items._ball(0.04), plume, Vector3(0, 0.485, -0.06))
+	Items._put(to, Items._tube(0.0, 0.016, 0.05, 5), _soft(Color(1.0, 0.65, 0.15), 0.3), Vector3(0, 0.485, -0.115), Vector3(-90, 0, 0))
+	Items._put(to, Items._ball(0.016), red, Vector3(0, 0.45, -0.098), Vector3.ZERO, Vector3(0.7, 1.4, 0.7))
+	for i in 3:
+		Items._put(to, Items._ball(0.018), red, Vector3(0, 0.525 - 0.007 * i, -0.08 + i * 0.024))
+		Items._put(to, Items._ball(0.05), Items._matte([Color(0.1, 0.25, 0.24), Color(0.5, 0.16, 0.08), Color(0.12, 0.16, 0.3)][i]), Vector3(0.022 * (i - 1), 0.41, 0.105), Vector3(-28, 0, -14 * (i - 1)), Vector3(0.3, 1.5, 0.55))
+	for side: float in [-1.0, 1.0]:
+		Items._put(to, Items._ball(0.008), Items._matte(Color(0.02, 0.02, 0.02)), Vector3(0.03 * side, 0.494, -0.085))
+
+
+## Monkey Road: the last gate, and somebody who is not impressed.
+static func _gate(to: Node3D) -> void:
+	var red := _soft(Color(0.78, 0.13, 0.08), 0.25)
+	var dark := Items._matte(Color(0.08, 0.07, 0.09))
+	Items._put(to, Items._tube(0.19, 0.2, 0.05, 9), Items._matte(Color(0.36, 0.38, 0.42)), Vector3(0, 0.025, 0))
+	Items._put(to, Items._ball(0.17), _soft(Color(0.88, 0.94, 1.0), 0.2), Vector3(0, 0.045, 0), Vector3.ZERO, Vector3(1, 0.17, 1))
+	for side: float in [-1.0, 1.0]:
+		Items._put(to, Items._tube(0.019, 0.024, 0.42, 8), red, Vector3(0.15 * side, 0.24, 0.03), Vector3(0, 0, 3 * side))
+		Items._put(to, Items._tube(0.031, 0.034, 0.05, 8), dark, Vector3(0.158 * side, 0.07, 0.03))
+		Items._put(to, BoxMesh.new(), dark, Vector3(0.13 * side, 0.487, 0.03), Vector3(0, 0, 8 * side), Vector3(0.24, 0.028, 0.085))
+	Items._put(to, BoxMesh.new(), red, Vector3(0, 0.45, 0.03), Vector3.ZERO, Vector3(0.42, 0.034, 0.05))
+	Items._put(to, BoxMesh.new(), red, Vector3(0, 0.36, 0.03), Vector3.ZERO, Vector3(0.36, 0.026, 0.035))
+	Items._put(to, BoxMesh.new(), _soft(Color(0.9, 0.7, 0.3), 0.3), Vector3(0, 0.405, 0.01), Vector3.ZERO, Vector3(0.045, 0.06, 0.02))
+	var fur := Items._matte(Color(0.62, 0.55, 0.48))
+	var face := _soft(Color(0.85, 0.36, 0.3), 0.2)
+	Items._put(to, Items._ball(0.08), fur, Vector3(0, 0.12, -0.02), Vector3.ZERO, Vector3(1, 1.1, 0.95))
+	Items._put(to, Items._ball(0.066), fur, Vector3(0, 0.235, -0.03))
+	Items._put(to, Items._ball(0.045), face, Vector3(0, 0.23, -0.06), Vector3.ZERO, Vector3(0.95, 1.05, 0.8))
+	Items._put(to, Items._ball(0.05), Items._matte(Color(0.92, 0.94, 1.0)), Vector3(0, 0.29, -0.025), Vector3.ZERO, Vector3(1, 0.4, 1))  # snow on its head
+	for side: float in [-1.0, 1.0]:
+		Items._put(to, Items._ball(0.017), face, Vector3(0.065 * side, 0.235, -0.025))
+		Items._put(to, Items._tube(0.02, 0.024, 0.11, 6), fur, Vector3(0.062 * side, 0.11, -0.065), Vector3(30, 0, -12 * side))
+		Items._put(to, BoxMesh.new(), dark, Vector3(0.018 * side, 0.243, -0.095), Vector3.ZERO, Vector3(0.02, 0.006, 0.01))  # its eyes are shut
 
 
 static func _gild(thing: Node3D) -> void:

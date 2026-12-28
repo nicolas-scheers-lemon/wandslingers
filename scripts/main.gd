@@ -60,6 +60,7 @@ var _arena_shown := LAIR
 var _settled := {}  # guests who have built the same place
 var _same := {}  # who is at the door -> whether they have the same version of the game
 var _at_door: Array[int] = []  # server only: friends who came during a duel, waiting till you are home
+var _expected := {}  # server only: friends on their way in while we are out there -> since when
 var _stepped_in := {}  # server only: who stands in which portal
 var _loadouts := {}  # server only: peer id -> the wands they brought
 var _nav_ready := -1  # arena the bot's walking map was made for
@@ -123,6 +124,7 @@ func _ready() -> void:
 			sounds.play("portal", -14.0)
 			hud.show_letter("%s lit a fire for you." % friend))
 	multiplayer.connected_to_server.connect(func() -> void: _arrive.rpc_id(1, profile.loadout, profile.outfit))
+	multiplayer.peer_connected.connect(_friend_in)
 	# Deferred: replacing the connection while the engine is still handling its signal crashes it.
 	multiplayer.peer_disconnected.connect(_guest_gone, CONNECT_DEFERRED)
 	# A friend is only let in once you are home. Until then they hear nothing, so a duel cannot confuse them.
@@ -179,6 +181,7 @@ func _setup_input() -> void:
 
 func set_mouse_captured(captured: bool) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = not captured and not together()  # with friends the world goes on
 	hud.set_paused(not captured)
 
 
@@ -398,9 +401,12 @@ func _compare(id: int, data: PackedByteArray) -> void:
 		_differ.call_deferred(id, theirs)
 		return
 	_same[id] = true
-	if multiplayer.is_server() and together() and not in_lair:
-		_at_door.append(id)
-		hud.show_letter("Another friend waits at your door.")
+	if multiplayer.is_server():
+		get_tree().paused = false
+	if multiplayer.is_server() and not in_lair and (together() or crew.on):
+		_at_door.append(id)  # see _open_door
+		if not crew.welcomes():
+			hud.show_letter("Another friend waits at your door." if together() else "A friend waits at your door.")
 	else:
 		api.complete_auth(id)
 
@@ -424,6 +430,98 @@ func _gave_up(id: int) -> void:
 		part("Your friend is gone.")
 
 
+# --- Stepping into a night or a climb that is going on ---
+
+## Server only. A duel is no place to walk into, and neither is a boss fight.
+func _open_door() -> void:
+	if _at_door.is_empty() or not crew.welcomes():
+		return
+	for id in _at_door:
+		_expected[id] = Time.get_ticks_msec()
+		(multiplayer as SceneMultiplayer).complete_auth(id)
+	_at_door.clear()
+
+
+## Somebody is on the doorstep, so no boss may appear just now. It takes them a moment, or they are not coming.
+func expects_somebody() -> bool:
+	return _expected.values().any(func(since: int) -> bool: return Time.get_ticks_msec() - since < 4000)
+
+
+## The very first thing they hear is what it looks like here, so everything that happens after that makes sense to them.
+func _friend_in(id: int) -> void:
+	if not multiplayer.is_server() or in_lair or not crew.on:
+		return
+	if company.is_empty():
+		company = {1: _myself()}
+	var mages := {}
+	for p: Player in crew.mages():
+		mages[p.peer_id] = {"where": p.global_position, "yaw": p.rotation.y, "slots": p.slots, "slot": p.slot, "item": p.item, "left": p.item_left,
+			"tome": [p.tome_open, p.tome_read, p.tome_rune], "health": p.health, "down": p.down, "rune": crew.souls.get(p.peer_id, "")}
+	var plants := _zones.values().filter(func(z: Variant) -> bool: return is_instance_valid(z)).map(func(z: Zone) -> Array:
+		return [z.id, z.caster, z.spell, z.global_position, z.rotation.y, z.power])
+	_let_in.rpc_id(id, _arena_shown, company, _settled, {"active": round_active, "over": match_over, "world": arena_choice, "mages": mages, "zones": plants, "crew": crew.picture(),
+		"stands": stands.map(func(s: WandStand) -> String: return s.wand),
+		"items": items.spots.map(func(s: ItemSpot) -> Array: return [s.item, s.left])}, Garden.state())
+
+
+func _myself() -> Dictionary:
+	return {"outfit": profile.outfit.duplicate(), "loadout": profile.loadout.duplicate(), "look": 0}
+
+
+@rpc("authority", "call_remote", "reliable")
+func _let_in(where: int, everyone: Dictionary, settled: Dictionary, seen: Dictionary, garden: Dictionary) -> void:
+	Garden.adopt(garden)
+	arena_choice = seen.world
+	company = everyone
+	_settled = settled
+	var dressed := {}
+	for id: int in seen.mages:
+		dressed[id] = company[id].outfit
+	_start_match(seen.mages.keys(), false, where, false, dressed)
+	round_active = seen.active
+	match_over = seen.over
+	crew.clear()
+	crew.adopt(seen.crew)
+	for i in mini(stands.size(), seen.stands.size()):
+		stands[i].hold(seen.stands[i])
+	for i in seen.items.size():
+		items._put_out(i, seen.items[i][0], seen.items[i][1])
+	for z: Array in seen.zones:
+		_spawn_zone(z[0], z[1], z[2], z[3], z[4], z[5])
+	for id: int in seen.mages:
+		var p: Player = players[id]
+		var one: Dictionary = seen.mages[id]
+		p.reset_to(one.where, one.yaw)
+		p.equip(one.slots, one.slot)
+		p.hold_item(one.item, one.left)
+		p.read_tome(one.tome[0], one.tome[1], one.tome[2])
+		p.health = one.health
+		if one.down:
+			p.fall()
+			if one.rune != "":
+				crew._haunt(id, one.rune)
+
+
+## And here they are, for everyone to see, themselves included.
+@rpc("authority", "call_local", "reliable")
+func _steps_in(id: int, who: Dictionary, where: Vector3) -> void:
+	if not crew.on:
+		return
+	company[id] = who
+	_settled[id] = true
+	scores[id] = 0
+	_add_mage(id, id == multiplayer.get_unique_id(), false, who.look, who.outfit)
+	players[id].reset_to(where, arena.looks_from(where))
+	players[id].equip(who.loadout)
+	Effects.burst(effects, where + Vector3.UP, Lair.ALTAR_COLOR, 1.6)
+	Effects.shockwave(effects, where, Lair.ALTAR_COLOR, 2.4)
+	sounds.play_at("portal", where + Vector3.UP)
+	if id == multiplayer.get_unique_id():
+		set_mouse_captured(true)
+	else:
+		hud.show_letter("A friend is here!")
+
+
 ## The guest says which wands and clothes they brought, and appears on the altar in your lair.
 @rpc("any_peer", "call_remote", "reliable")
 func _arrive(wands: Array, outfit: Dictionary) -> void:
@@ -432,11 +530,18 @@ func _arrive(wands: Array, outfit: Dictionary) -> void:
 		return
 	_stepped_in.clear()
 	if not together():
-		company = {1: {"outfit": profile.outfit.duplicate(), "loadout": profile.loadout.duplicate(), "look": 0}}
+		company = {1: _myself()}
 	var worn := company.values().map(func(who: Dictionary) -> int: return who.look)
 	var look: int = MageModel.PLAYER_LOOKS.filter(func(l: int) -> bool: return not l in worn)[0]
 	var who := {"outfit": Outfits.clean(outfit), "loadout": Profile.clean_loadout(wands), "look": look}
 	company[guest] = who
+	if crew.on:
+		_expected.erase(guest)
+		_loadouts[guest] = who.loadout
+		_steps_in.rpc(guest, who, crew.threshold(company.size() - 1))
+		players[guest].shield = 20.0  # they may still be on their way when the first imp gets there
+		players[guest].shield_time = 4.0
+		return
 	if in_lair:
 		_add_mage(guest, false, false, look, who.outfit)
 	else:
@@ -444,7 +549,7 @@ func _arrive(wands: Array, outfit: Dictionary) -> void:
 	_greet(guest)
 	for id: int in company:
 		if id == guest:
-			_welcome.rpc_id(id, company, _settled, arena_choice, keeper.garden.state())
+			_welcome.rpc_id(id, company, _settled, arena_choice, Garden.state())
 		elif id != 1:
 			_joined.rpc_id(id, guest, who)
 	keeper.start_over()
@@ -506,6 +611,7 @@ func _greet(guest: int) -> void:
 ## A friend's connection is gone. Your fire keeps burning, so they can come back.
 func _guest_gone(id: int) -> void:
 	_same.erase(id)
+	_expected.erase(id)
 	if id != 1 and company.has(id) and is_hosting():  # 1 is the host; a guest hears about that separately
 		_goodbye.rpc(id)
 
@@ -532,6 +638,10 @@ func _goodbye(id: int) -> void:
 	company = {}
 	if in_lair:
 		hud.show_letter("Your friend went home.")
+	elif crew.on and multiplayer.is_server():  # you carry on alone, and they can come back
+		hud.show_letter("Your friend went home.")
+		if round_active:
+			crew.server_count()
 	else:
 		enter_lair("Your friend went home.")
 
@@ -1128,6 +1238,7 @@ func _physics_process(delta: float) -> void:
 	_walk_through_gates()
 	if players.is_empty() or not multiplayer.is_server():
 		return
+	_open_door()
 	_clash_shots()
 	for p: Player in players.values():
 		if round_active:

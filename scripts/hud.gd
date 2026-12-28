@@ -30,6 +30,7 @@ var _screen_button: Button
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS  # the way out of a pause
 	_under.layer = -1
 	_picture.view.add_child(_under)
 	var behind := CanvasLayer.new()
@@ -89,6 +90,10 @@ func _fit_lens() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
 		game.sounds.turn_screen()
+	if get_tree().paused and (event.is_action_pressed("ui_cancel") or event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		get_viewport().set_input_as_handled()  # nobody else hears this now
+		game.set_mouse_captured(true)
+		return
 	if _waiting.calling() and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		leave_pressed.emit()

@@ -28,6 +28,7 @@ const BLAST := 2.0  # what a blast does to a pumpkin
 const DENT := 0.5  # and anything else, until the plates fall off at half its health
 
 var kind := "imp"
+var luck_ := 0  # what its looks and habits were drawn from, for a friend who comes in later
 var full := 1.0  # its health at the start
 var loot := 0  # coins it took from "victim"
 var victim := 0
@@ -51,6 +52,7 @@ static func hatch(game_: Game, id: int, what: String, luck: int) -> Pest:
 	var p := Pest.new()
 	p.game = game_
 	p.kind = what
+	p.luck_ = luck
 	p.peer_id = id
 	p.name = str(id)
 	p.is_bot = true

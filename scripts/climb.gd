@@ -20,6 +20,8 @@ var front := 0  # the last leg that is there
 var done := {}  # leg -> its deck has nothing left to give
 var foothold := Vector3.ZERO  # where the player at this machine last stood on something that stays
 
+var _seed := 0
+var _began := 0  # the leg this road began on
 var _start_leg := 0
 var _start_boss := ""
 var _wakened := {}  # server only: leg -> what lived there has come out
@@ -83,6 +85,8 @@ func server_lay() -> void:
 @rpc("authority", "call_local", "reliable")
 func _lay(seed_: int, from: int) -> void:
 	road = MonkeyRoute.make(seed_)
+	_seed = seed_
+	_began = from
 	camp = from
 	clock = 0.0
 	place().build(road, game)
@@ -103,6 +107,8 @@ func _start_over() -> void:
 	marks.clear()
 	_tumbled_at.clear()
 	_again = 0.0
+	if on and place().road == null:  # we have been here before, and that was another road
+		road = null
 	if road == null or not on:
 		return
 	front = mini(camp + 1, road.legs.size() - 1)
@@ -110,6 +116,43 @@ func _start_over() -> void:
 		done[i] = true
 	place().show_legs(camp, front, false)
 	foothold = place().spot_on(camp, 0)
+
+
+# --- A friend who comes in while we climb ---
+
+func welcomes() -> bool:
+	return on and game.round_active and road != null and boss == null and _again <= 0.0
+
+
+func picture() -> Dictionary:
+	return {"seed": _seed, "began": _began, "camp": camp, "front": front, "clock": clock, "done": done, "from": place()._from, "pests": pests().map(_describe)}
+
+
+func _describe(p: Pest) -> Dictionary:
+	return super(p).merged({"leg": (p as Yokai).deck, "roam": (p as Yokai).roam})
+
+
+func adopt(seen: Dictionary) -> void:
+	_lay(seen.seed, seen.began)
+	for leg in range(_began + 1, seen.camp + 1):
+		if road.legs[leg].deck.kind != "yard":
+			place().make_camp(leg)
+	camp = seen.camp
+	front = seen.front
+	clock = seen.clock
+	done = seen.done
+	place().show_legs(seen.from, front, false)
+	foothold = place().spot_on(camp, 0)
+	_arriving = true
+	for one: Dictionary in seen.pests:
+		_appear(one.id, one.kind, one.where, one.luck, one.tough, one.leg, one.roam)
+		_catch_up(one)
+	_arriving = false
+
+
+## At the last hot spring. If the others are far ahead, the monkeys bring you along at the next one.
+func threshold(i: int) -> Vector3:
+	return place().spot_on(camp, i)
 
 
 # --- Every frame ---
@@ -287,7 +330,7 @@ func _watch_the_deck(_delta: float) -> void:
 	if not done.has(front):
 		var here := mages().filter(func(p: Player) -> bool: return not p.down and place().is_on_deck(front, p.global_position))
 		if not _wakened.has(front):
-			if not here.is_empty():
+			if not here.is_empty() and not (deck.kind == "boss" and game.expects_somebody()):
 				_wakened[front] = true
 				match deck.kind:
 					"spring": _server_done()
@@ -432,6 +475,8 @@ func _appear(id: int, kind: String, where: Vector3, luck: int, tough: float, leg
 	p.rotation.y = road.legs[maxi(leg, 0)].deck.yaw + PI
 	game.players[id] = p
 	game.get_node("Players").add_child(p)
+	if _arriving:
+		return
 	if kind != "vendor":  # that one was there all along
 		SpellLooks.impact(game.effects, where + Vector3.UP, "cloak", 1.0)
 	match kind:
@@ -624,4 +669,6 @@ func _summit() -> void:
 	game.sounds.play("win", -4.0)
 	game.sounds.play("gong", -2.0)
 	game.earn(TOP_COINS)
+	if _start_leg == 0 and _start_boss == "":
+		game.profile.win(Game.CLIMB)
 	game._open_gates()

@@ -208,7 +208,7 @@ func _wish(luck: float, mine: bool) -> void:
 
 
 ## How far along everything is, for a friend who arrives: milliseconds to go, as clocks differ.
-func state() -> Dictionary:
+static func state() -> Dictionary:
 	var now := Time.get_ticks_msec()
 	return {"plants": ripe_at.map(func(at: int) -> int: return maxi(0, at - now)), "mandrake": maxi(0, mandrake_at - now),
 		"wisp": maxi(0, Woodland.back_at - now), "spot": Woodland.spot, "hops": Woodland.hops, "swing": LairGrounds.swing_beat()}

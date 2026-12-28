@@ -45,6 +45,7 @@ var _wares: Array[Node3D] = []
 var _bells := 0  # still to toll, for the wave that comes
 var _next_bell := 0.0
 var _next_boil := 0.0
+var _arriving := false  # you are being told what is here already, so without the noise
 
 ## Whether we are out there now.
 var on: bool:
@@ -84,6 +85,50 @@ func _start_over() -> void:
 		(game.arena as NightGarden).daybreak(false)
 
 
+# --- A friend who comes in while it is going on; see Game._friend_in ---
+
+## Not into a boss fight: then they wait at the door until it is over.
+func welcomes() -> bool:
+	return on and game.round_active and boss == null and not game.hunt.called
+
+
+## All they need to know.
+func picture() -> Dictionary:
+	return {"wave": wave, "pot": pot, "resting": resting, "wands": wands, "pests": pests().map(_describe)}
+
+
+func _describe(p: Pest) -> Dictionary:
+	return {"id": p.peer_id, "kind": p.kind, "where": p.global_position, "luck": p.luck_, "tough": p.full / Pest.KINDS[p.kind].health,
+		"health": p.health, "state": p.state, "loot": p.loot}
+
+
+## And on their machine, the same again.
+func adopt(seen: Dictionary) -> void:
+	wave = seen.wave
+	pot = seen.pot
+	(game.arena as NightGarden).show_brew(pot / POT_FULL)
+	if seen.resting:
+		_rest(seen.wands, pot)
+	_arriving = true
+	for one: Dictionary in seen.pests:
+		_hatch(one.id, one.kind, one.where, one.luck, one.tough)
+		_catch_up(one)
+		if one.loot > 0:
+			_bag(one.id, one.loot)
+	_arriving = false
+
+
+func _catch_up(one: Dictionary) -> void:
+	var p: Pest = game.players[one.id]
+	p.health = one.health
+	p.act(one.state)
+
+
+## Where they appear.
+func threshold(i: int) -> Vector3:
+	return game.arena.corners[i % game.arena.corners.size()]
+
+
 func pests() -> Array:
 	return game.players.values().filter(func(p: Player) -> bool: return p is Pest)
 
@@ -121,7 +166,7 @@ func _physics_process(delta: float) -> void:
 			return
 	if wave == 0 or resting:
 		_left -= delta
-		if _left <= 0.0:
+		if _left <= 0.0 and not game.expects_somebody():
 			_server_wave(maxi(first, wave + 1))
 		return
 	_next -= delta
@@ -422,7 +467,7 @@ func _hatch(id: int, kind: String, where: Vector3, luck: int, tough: float) -> v
 	game.get_node("Players").add_child(p)
 	if kind == "boss":
 		boss = p
-	elif kind == "imp":
+	elif kind == "imp" and not _arriving:
 		game.sounds.play_at("cackle", where, -5.0)
 
 
@@ -747,6 +792,8 @@ func _shift_over(won: bool) -> void:
 		game.sounds.play("rooster", -3.0)
 		game.sounds.play("win", -6.0)
 		game.earn(DAWN_COINS)
+		if first == 1 and parade.is_empty():
+			game.profile.win(Game.NIGHT)
 	else:
 		for p: Pest in pests():
 			p.act("gloat")
