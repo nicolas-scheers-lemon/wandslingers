@@ -15,6 +15,7 @@ const PADS: Array[Vector3] = [Vector3(1.2, 0.03, 0.7), Vector3(-1.1, 0.03, 0.5),
 const BENCH := Vector3(-1.9, 0, -11.6)
 const CROOKED := Vector3(-17.2, 0, -22.6)
 const HILL := Vector3(6.0, 0, -14.0)  # its middle
+const BEHIND := 24.0  # how far you can go behind it, along x
 const BELL := Vector3(-8.2, 0, -10.6)  # rings in the Night Shift
 const TORII := Vector3(-2.1, 0, -14.4)  # where the Monkey Road begins
 const SWING := Vector3(2.4, 4.25, 0.6)  # where it hangs, from the foot of the crooked tree
@@ -52,6 +53,7 @@ func _grounds(root: Node3D, bricks: Material) -> void:
 	_tavern(_outdoors)
 	_tower(_outdoors, bricks)
 	_cliffs(_outdoors)
+	_shore(_outdoors)
 
 
 ## The air changes as you step out: a blue night with a long view, instead of the murk indoors.
@@ -422,9 +424,9 @@ func _fence(root: Node3D) -> void:
 				thorns.append(Transform3D(spike, where + spike.y * (0.35 + size * 0.3)))
 	_scatter(root, _blob(), _material(Color(0.09, 0.15, 0.15)), bushes)
 	_scatter(root, _cone(0.0, 0.07, 0.8, 4), _material(Color(0.3, 0.2, 0.28)), thorns)
-	var bank := BoxShape3D.new()  # the foot of the rocks
-	bank.size = Vector3(1.0, 4.0, to.y - from.y)
-	_collider(root, bank, Vector3(0.0, 2.0, (from.y + to.y) / 2.0))
+	# You can go round behind the hill with the cave in it, and up its back. There the thicket goes on.
+	_hedge_row(root, Vector3(WOODS.end.x, 0, WOODS.end.y), Vector3(BEHIND, 0, WOODS.end.y), 32)
+	_hedge_row(root, Vector3(BEHIND, 0, WOODS.end.y), Vector3(BEHIND, 0, -8.0), 33)
 
 
 # --- The garden ---

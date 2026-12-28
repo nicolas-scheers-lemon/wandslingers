@@ -64,7 +64,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		if _held:
-			_moved += event.relative.length()
+			_moved += event.relative.length() * game.sounds.mouse_speed()
 			rub(event.relative)
 	elif event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -116,7 +116,7 @@ func left() -> void:
 
 
 ## How it goes, in chalk on a slate that leans on the table.
-func slate(where: Vector3, angle: float, words: String) -> void:
+func slate(where: Vector3, angle: float, words: String) -> Label3D:
 	var board := Node3D.new()
 	board.position = where
 	board.rotation = Vector3(0, angle, 0)
@@ -134,6 +134,7 @@ func slate(where: Vector3, angle: float, words: String) -> void:
 	chalk.position.z = 0.03
 	chalk.modulate = Color(0.92, 0.9, 0.82)
 	lean.add_child(chalk)
+	return chalk
 
 
 ## The free seat nearest to where you stand. taken: seat -> who.

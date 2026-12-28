@@ -85,11 +85,13 @@ func _physics_process(delta: float) -> void:
 		game.tell_friend(_outfit())
 	var pressed := Input.is_action_just_pressed("swap")
 	var lair: Lair = game.arena
-	var i := _nearest(me, lair.shop, SHOP_REACH)
+	var i := _looked_at(me, lair.shop, SHOP_REACH + 0.9, SHOP_REACH)
+	_choose(lair.shop, i)
+	_choose(lair.rack, _looked_at(me, lair.rack, RACK_REACH + 0.8, RACK_REACH) if i < 0 else -1)
 	if i >= 0:
 		_visit_shop(me, i, pressed)
 	else:
-		i = _nearest(me, lair.rack, RACK_REACH)
+		i = _looked_at(me, lair.rack, RACK_REACH + 0.8, RACK_REACH)
 		if i >= 0:
 			_visit_rack(me, i, pressed)
 	_visit_tailor(me, pressed)
@@ -155,7 +157,7 @@ func _mark_stand(me: Player) -> void:
 		tag.hang(game.stands[stand].global_position + Vector3.UP * (2.1 + game.stands[stand].lift), _key())
 
 
-const SPOTS := {"tavern": [Vector3(-42.0, 0, -57.0), 90.0], "cards": [Vector3(-55.8, 0, -60.0), 0.0], "dice": [Vector3(-54.5, 0, -51.2), 30.0], "tower": [Vector3(-15.6, 0, -9.6), 180.0], "loft": [Vector3(-15.6, 16.05, -0.4), 0.0],
+const SPOTS := {"teacher": [Vector3(-2.95, 0, -3.9), 0.0], "tavern": [Vector3(-42.0, 0, -57.0), 90.0], "cards": [Vector3(-55.8, 0, -60.0), 0.0], "dice": [Vector3(-54.5, 0, -51.2), 30.0], "tower": [Vector3(-15.6, 0, -9.6), 180.0], "loft": [Vector3(-15.6, 16.05, -0.4), 0.0],
 	"cliffs": [Vector3(0, 13.5, -88.0), 0.0], "beach": [Vector3(6.0, 0.1, -106.0), 0.0], "jetty": [Vector3(16.0, 0.6, -121.0), 0.0], "skerry": [Vector3(-6.0, 1.2, -166.0), 0.0], "pit": [Vector3(-46.6, 0, -59.6), -35.0], "snails": [Vector3(-44.0, 0, -53.4), 180.0], "sink": [Vector3(-57.6, 0, -57.6), 90.0]}
 
 
@@ -232,13 +234,13 @@ func _visit_shop(me: Player, i: int, pressed: bool) -> void:
 	var price: int = Profile.PRICES[wand]
 	if wand in game.profile.owned:
 		return
-	var over: Vector3 = (game.arena as Lair).shop[i].global_position + Vector3.UP * 1.45
+	var over: Vector3 = (game.arena as Lair).shop[i].global_position + Vector3.UP * 2.75
 	if game.profile.coins < price:
-		tag.hang(over, "", price)
+		tag.hang(over, "", price, true)
 		if pressed:
 			game.sounds.play("fizzle", -4.0)
 		return
-	tag.hang(over, _key(), price)
+	tag.hang(over, _key(), price, true)
 	if pressed and game.profile.buy(wand):
 		game.sounds.play("coin", -4.0)
 		game.sounds.play("pickup", -4.0)
@@ -257,14 +259,16 @@ func _visit_tailor(me: Player, pressed: bool) -> void:
 	lair.mirror.render_target_update_mode = SubViewport.UPDATE_ALWAYS if inside else SubViewport.UPDATE_DISABLED
 	if not inside:
 		_at = -1
+		_choose(lair.wardrobe, -1)
 		if not _trying.is_empty():
 			_trying.clear()
 			_dress(me)
 		return
 	_visit_mirror(me, pressed)
-	var i := _nearest(me, lair.wardrobe, 1.2)
+	var i := _looked_at(me, lair.wardrobe, 2.1, 1.2)
 	var arrived := i != _at
 	_at = i
+	_choose(lair.wardrobe, i)
 	if i < 0:
 		return
 	var id := lair.wardrobe[i].id
@@ -274,17 +278,17 @@ func _visit_tailor(me: Player, pressed: bool) -> void:
 		_dress(me)
 	var over := lair.wardrobe[i].global_position + Vector3.UP * 2.5
 	if id in game.profile.clothes:
-		tag.hang(over, _key())
+		tag.hang(over, _key(), 0, true)
 		if pressed:
 			game.profile.wear(id)
 			game.sounds.play("pickup", -8.0)
 	elif game.profile.coins < data.price:
-		tag.hang(over, "", data.price)
+		tag.hang(over, "", data.price, true)
 		if pressed:
 			game.sounds.play("fizzle", -4.0)
 		return
 	else:
-		tag.hang(over, _key(), data.price)
+		tag.hang(over, _key(), data.price, true)
 		if pressed and game.profile.buy_clothes(id):
 			game.sounds.play("coin", -4.0)
 			game.sounds.play("pickup", -4.0)
@@ -323,7 +327,7 @@ func _visit_rack(me: Player, i: int, pressed: bool) -> void:
 	var wand: String = _names[i]
 	if not wand in game.profile.owned:
 		return
-	tag.hang((game.arena as Lair).rack[i].global_position + Vector3(-0.3, 1.95, 0), _key())
+	tag.hang((game.arena as Lair).rack[i].global_position + Vector3(-0.3, 2.15, 0), _key(), 0, true)
 	var into := me.slots.find(wand)
 	if into >= 0:
 		if pressed:
@@ -385,7 +389,7 @@ func _fill_room() -> void:
 	garden.add_to_group("lair_things")
 	lair.add_child(garden)
 	places.clear()
-	for place: LairPlace in [TableCards.new(), TableDice.new(), HenPit.new(), SnailRace.new(), DishSink.new(), Taproom.new(), Observatory.new(), Seaside.new(), Fishing.new()]:
+	for place: LairPlace in [TableCards.new(), TableDice.new(), HenPit.new(), SnailRace.new(), DishSink.new(), Taproom.new(), Observatory.new(), Teacher.new(), Seaside.new(), Fishing.new()]:
 		place.game = game
 		lair.add_child(place)
 		places[place.place] = place
@@ -434,6 +438,30 @@ func _drop_coin(where: Vector3, velocity: Vector3) -> void:
 	coin.position = where
 	coin.add_to_group("lair_things")
 	game.arena.add_child(coin)
+
+
+## Shows which of a row you would get.
+func _choose(stands: Array, which: int) -> void:
+	for i in stands.size():
+		stands[i].chosen = i == which
+		stands[i].others = which >= 0 and i != which
+
+
+## Of a row of things: the one your mage faces, so turning is enough to choose. Not what the crosshair is on: that hangs
+## over your shoulder, and walking straight up to something would get you the one beside it. Facing none, the nearest.
+func _looked_at(me: Player, stands: Array, reach: float, near: float) -> int:
+	var eye := me.global_position
+	var way := -me.global_basis.z
+	var best := -1
+	var least := 0.6
+	for i in stands.size():
+		var where: Vector3 = stands[i].global_position
+		if absf(me.global_position.y - where.y) < 2.0 and LairPlace.flat(me.global_position, where) < reach:
+			var off := Vector2(way.x, way.z).angle_to(Vector2(where.x - eye.x, where.z - eye.z))
+			if absf(off) < least:
+				least = absf(off)
+				best = i
+	return best if best >= 0 else _nearest(me, stands, near)
 
 
 func _nearest(me: Player, stands: Array, reach: float) -> int:

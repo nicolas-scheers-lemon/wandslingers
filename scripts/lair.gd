@@ -89,7 +89,7 @@ func _init() -> void:
 	radius = 76.0
 	# The house, the way to the garden, the garden, the cave and its hole, the forest, and the roof
 	rooms = [AABB(Vector3(-13.0, CELLAR - 2.0, -8.4), Vector3(26.4, 5.2 - CELLAR + 2.0, 27.2)), AABB(Vector3(GATE.x, -1, -9.4), Vector3(GATE.y - GATE.x, 3.8, 1.4)),
-		AABB(Vector3(-20.5, -1, -26.6), Vector3(19.6, 200, 17.8)), AABB(Vector3(1.0, -1, -18.8), Vector3(10.0, 5.4, 9.8)), AABB(Vector3(HOLE.x - 0.3, -1, -9.8), Vector3(HOLE.y - HOLE.x + 0.6, 4, 1.8)),
+		AABB(Vector3(-20.5, -1, -26.6), Vector3(19.6, 200, 17.8)), AABB(Vector3(-1.0, -1, -27.2), Vector3(BEHIND + 0.6, 200, 18.7)), AABB(Vector3(HOLE.x - 0.3, -1, -9.8), Vector3(HOLE.y - HOLE.x + 0.6, 4, 1.8)),
 		AABB(Vector3(-20.5, -1, -29.0), Vector3(19.6, 200, 2.8)), AABB(Vector3(WOODS.position.x + 0.8, -1, WOODS.position.y + 0.8), Vector3(WOODS.size.x - 1.6, 200, WOODS.size.y - 1.6)),
 		AABB(Vector3(-11.0, 5.0, -9.3), Vector3(22.0, 200, 18.6)),
 		# The tower and the air round it, the tavern and the way to it, the cliffs and the jetty
@@ -102,6 +102,19 @@ func _init() -> void:
 	test_stands = []
 	for i in 7:
 		test_stands.append(Vector3(-8.0 + i * 2.0, CELLAR, 2.0))
+
+
+## You can walk on, out of the rooms. Then the sea brings you back, or the biggest owl; see seaside.gd and observatory.gd.
+func keep(where: Vector3) -> Vector3:
+	return Vector3(clampf(where.x, -94.0, 94.0), where.y, clampf(where.z, -200.0, 95.0))
+
+
+## Where nobody has any business. A step too far is not far enough.
+func strayed(where: Vector3) -> bool:
+	if where.y > -0.5 and where.y < 5.2 and rooms[0].has_point(where):  # beside the house, not in it
+		var flat := Vector2(where.x, where.z)
+		return not [Rect2(-HALF, HALF * 2.0), ROOM, READING].any(func(room: Rect2) -> bool: return room.grow(1.2).has_point(flat))
+	return confine(where).distance_to(where) > 2.0
 
 
 func _process(delta: float) -> void:

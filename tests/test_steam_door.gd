@@ -92,18 +92,20 @@ func _initialize() -> void:
 	quit()
 
 
-func _guest() -> SceneMultiplayer:
+func _guest(says := Edition.mine()) -> SceneMultiplayer:
 	var api := SceneMultiplayer.new()
 	api.auth_callback = func(_id: int, _data: PackedByteArray) -> void: pass
-	api.peer_authenticating.connect(func(id: int) -> void: api.complete_auth(id))
+	api.peer_authenticating.connect(func(id: int) -> void:
+		api.send_auth(id, says.to_utf8_buffer())
+		api.complete_auth(id))
 	var peer := WebSocketMultiplayerPeer.new()
 	peer.create_client("ws://127.0.0.1:%d" % game.steam.get("port"))
 	api.multiplayer_peer = peer
 	return api
 
 
-func _knock_once() -> bool:
-	var api := _guest()
+func _knock_once(says := Edition.mine()) -> bool:
+	var api := _guest(says)
 	var got_in := false
 	for i in 60:
 		api.poll()

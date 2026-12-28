@@ -74,6 +74,14 @@ func _way_there(root: Node3D) -> void:
 		var hedge := BoxShape3D.new()
 		hedge.size = Vector3(CLEARING.size.x, 5.0, 0.9)
 		_collider(root, hedge, Vector3(CLEARING.get_center().x, 2.5, z))
+	bushes.clear()
+	for i in 17:  # and behind the inn
+		var size := _rng.randf_range(1.6, 2.5)
+		bushes.append(Transform3D(Basis.from_euler(Vector3(_rng.randf(), _rng.randf() * TAU, 0)).scaled_local(Vector3.ONE * size), Vector3(CLEARING.position.x, size * 0.3, CLEARING.position.y + i * 1.25)))
+	_scatter(root, _blob(), _material(Color(0.07, 0.13, 0.12)), bushes)
+	var back := BoxShape3D.new()
+	back.size = Vector3(0.9, 5.0, CLEARING.size.y)
+	_collider(root, back, Vector3(CLEARING.position.x, 2.5, CLEARING.get_center().y))
 
 
 func _shell(root: Node3D) -> void:

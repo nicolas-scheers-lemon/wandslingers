@@ -11,6 +11,10 @@ const WAY_DOWN: Array[Vector3] = [Vector3(-19.65, 16.4, -9.4), Vector3(-22.0, 17
 const NOOK := Rect2(-23.5, -8.5, 13.0, 13.0)  # nobody can walk out of there
 const SPOTS: Array[Array] = [[0, 1.3], [0, -1.6], [1, 0.6], [1, -1.9], [2, 1.7], [2, -0.7], [3, 0.2]]  # which beam, and where on it
 
+const GARDEN := Vector3(-11.0, 0.35, -15.0)
+
+var _been: Array[Vector3] = []  # where you were the last few seconds, when that was somewhere
+var _looked := 0
 var worlds: Array[Node3D] = []
 var aim := Vector2(0.4, 0.62)  # round and up
 var at_world := -1
@@ -174,9 +178,24 @@ func visit(me: Player, pressed: bool, tag: WoodenTag, key: String) -> void:
 		tag.hang(_brother.position + Vector3.UP * 2.9, key)
 		if pressed:
 			ask("fly")
-	elif me.is_on_floor() and _is_stuck(at) and Time.get_ticks_msec() - _asked_lift > 3000:
-		_asked_lift = Time.get_ticks_msec()  # you jumped off on the wrong side
-		ask("fetch")
+	_come_for(me)
+
+
+## You jumped off the tower on the wrong side, or walked out of the world. It puts you back where you were.
+func _come_for(me: Player) -> void:
+	var at := me.global_position
+	var lost: bool = game.arena.strayed(at) and at.z > LairCliffs.STRAND - 12.5
+	if not me.is_local or me.holder:
+		return
+	if (lost or me.is_on_floor() and _is_stuck(at)) and Time.get_ticks_msec() - _asked_lift > 3000:
+		_asked_lift = Time.get_ticks_msec()
+		var back: Vector3 = _been[0] if lost and not _been.is_empty() else GARDEN
+		ask("fetch", back if back.y < at.y + 2.5 else GARDEN)
+	elif not lost and me.is_on_floor() and Time.get_ticks_msec() - _looked > 400 and not _is_stuck(at) and game.arena.confine(at).distance_to(at) < 0.01:
+		_looked = Time.get_ticks_msec()
+		_been.append(at)
+		if _been.size() > 6:
+			_been.pop_front()
 
 
 ## Down behind the tower. The doorway is in that corner as well, but from there you can walk.
@@ -256,7 +275,7 @@ func wave() -> void:
 
 # --- The host ---
 
-func asked(who: int, what: String, _data: Variant) -> void:
+func asked(who: int, what: String, data: Variant) -> void:
 	if not game.players.has(who) or _flights.has(who):
 		return
 	match what:
@@ -264,7 +283,8 @@ func asked(who: int, what: String, _data: Variant) -> void:
 			tell("fly", {"who": who, "way": WAY_DOWN})
 		"fetch":
 			var from: Vector3 = game.players[who].global_position
-			tell("fly", {"who": who, "way": [from + Vector3.UP * 0.1, from + Vector3(-1.0, 7.0, -1.0), Vector3(-21.8, 9.0, -8.0), Vector3(-18.0, 5.0, -13.0), Vector3(-11.0, 0.35, -15.0)]})
+			tell("fly", {"who": who, "way": [from + Vector3.UP * 0.1, from + Vector3(-1.0, 7.0, -1.0), Vector3(-21.8, 9.0, -8.0), Vector3(-18.0, 5.0, -13.0), GARDEN] if data == GARDEN and _is_stuck(from) else
+				[from + Vector3.UP * 0.1, from.lerp(data, 0.2) + Vector3.UP * 5.0, from.lerp(data, 0.75) + Vector3.UP * 5.5, data + Vector3.UP * 0.3]})
 
 
 func happen(what: String, data: Variant) -> void:
@@ -358,7 +378,8 @@ func _carry(who: int, delta: float) -> void:
 			p.holder = null
 			if p.is_local:
 				p.jump_to(f.way.back())
-				game.did("glide")
+				if f.way.size() == WAY_DOWN.size():
+					game.did("glide")
 		return
 	var eased := part_ * part_ * (1.6 - 0.6 * part_) if part_ < 0.5 else part_ - 0.175 * (1.0 - part_) / 0.5
 	var here := along(f.way, eased)

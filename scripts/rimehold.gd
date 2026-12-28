@@ -68,7 +68,13 @@ func confine(where: Vector3) -> Vector3:
 	return Vector3(best.x, where.y, best.y)
 
 
+## Also where the bridge has broken off.
+func _throws(who: Player, way: Vector3) -> bool:
+	return super(who, way) or absf(who.global_position.z) > COURT + 3.0
+
+
 func _build(root: Node3D) -> void:
+	thrower = Color(0.6, 0.85, 1.0)  # ice
 	_wall = _rime(Color(0.36, 0.4, 0.48), 0.8, Vector2(1.0, 0.45))
 	_bare = _rime(Color(0.36, 0.4, 0.48), 0.0, Vector2(1.0, 0.45))
 	_paving = _rime(Color(0.33, 0.37, 0.45), 0.56, Vector2(1.3, 0.9))

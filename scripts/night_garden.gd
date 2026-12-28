@@ -15,6 +15,7 @@ const POT_SIZE := 1.55
 var doors: Array[Vector3] = []  # where they come from, among the trees
 var brew: Array = []  # the liquid's material and the light over it
 var bell: NightBell
+var _leaves: Array[Array] = []  # of the gates: hinge, which way it opens, where
 var cart_lamp: OmniLight3D
 var _cart_glass: StandardMaterial3D
 var _cracks: Array[MeshInstance3D] = []
@@ -54,6 +55,9 @@ func _build(root: Node3D) -> void:
 	moons.append((_sky.get_child(0) as MeshInstance3D).material_override)
 	_paths(_outdoors)
 	_broken_fence(_outdoors)
+	_gates(_outdoors)
+	_edge(_outdoors, 1.5)
+	thrower = Color(0.2, 0.3, 0.16)
 	_beds(_moved(Vector3(27.8, 0, 11.2)))
 	_well(_moved(Vector3(5.8, 0, -12.6) - WELL))
 	_pond(_moved(Vector3(-5.6, 0, -13.2) - POND))
@@ -85,6 +89,9 @@ func _process(delta: float) -> void:
 	_boiling = move_toward(_boiling, 0.0 if _boil.is_empty() else 1.0, delta * 1.5)
 	brew[1].light_energy = _heat * (1.0 + _boiling * (1.1 + 0.35 * sin(Time.get_ticks_msec() / 260.0)))
 	brew[1].omni_range = lerpf(9.0, 15.0, _boiling)
+	for leaf in _leaves:  # they fly open for whatever comes out of the forest
+		var near := get_tree().get_nodes_in_group("pests").any(func(p: Node3D) -> bool: return p.is_visible_in_tree() and p.global_position.distance_to(leaf[2]) < 3.6)
+		leaf[0].rotation.y = lerp_angle(leaf[0].rotation.y, 1.9 * leaf[1] if near else 0.0, minf(1.0, delta * (9.0 if near else 2.5)))
 
 
 func _soil(root: Node3D) -> void:
@@ -179,6 +186,14 @@ func _broken_fence(root: Node3D) -> void:
 			continue
 		var tall := _rng.randf_range(0.5, 1.5)
 		_add(root, BoxMesh.new(), _dark_wood if i % 3 else _wood, at + Vector3.UP * tall / 2.0, Vector3(_rng.randf_range(-9, 9), -angle, _rng.randf_range(-12, 12)), Vector3(0.2, tall, 0.06))
+	# What is left of it still hangs together, also where boards are gone
+	for i in 96:
+		var angle := 360.0 * (i + 0.5) / 96.0
+		var at := _way(angle) * (FENCE - 0.05)
+		if _off_lane(at) < LANE_WIDE + 0.6 or at.z > 17.2 and at.x > -4.0 and at.x < 16.0:
+			continue
+		for y: float in [0.42, 0.98]:
+			_add(root, BoxMesh.new(), _dark_wood, at + Vector3.UP * (y + 0.05 * sin(i * 2.7 + y)), Vector3(0, -angle, 2.5 * sin(i * 1.9 + y)), Vector3(TAU * FENCE / 96.0 + 0.08, 0.1, 0.07))
 	for lane in LANES:  # posts with a skull on them
 		for side: float in [-1.0, 1.0]:
 			var post := _way(lane) * FENCE + _way(lane).cross(Vector3.UP) * side * (LANE_WIDE + 0.1)
@@ -187,6 +202,28 @@ func _broken_fence(root: Node3D) -> void:
 			_add(root, _blob(), bone, post + Vector3.UP * 2.15, Vector3.ZERO, Vector3(0.36, 0.36, 0.4))
 			for eye: float in [-0.08, 0.08]:
 				_add(root, _blob(), _material(Color(0.02, 0.01, 0.02)), post + Vector3.UP * 2.17 - _way(lane) * 0.16 + _way(lane).cross(Vector3.UP) * eye, Vector3.ZERO, Vector3.ONE * 0.11)
+
+
+## In every opening, two crooked leaves between the skulls. Pests can open them; you have a cauldron to guard.
+func _gates(root: Node3D) -> void:
+	var before := _rng.state
+	for lane in LANES:
+		var out := _way(lane)
+		for side: float in [-1.0, 1.0]:
+			var hinge := Node3D.new()
+			var frame := Node3D.new()
+			frame.position = out * FENCE + out.cross(Vector3.UP) * side * LANE_WIDE
+			frame.rotation_degrees.y = -lane
+			root.add_child(frame)
+			frame.add_child(hinge)
+			for k in 6:
+				var tall := 1.15 + 0.1 * k + _rng.randf_range(-0.1, 0.1)
+				_add(hinge, BoxMesh.new(), _dark_wood if k % 3 else _wood, Vector3(-side * (0.25 + k * 0.42), tall / 2.0 + 0.08, 0), Vector3(0, 0, _rng.randf_range(-4, 4)), Vector3(0.24, tall, 0.06))
+			for y: float in [0.4, 1.0]:
+				_add(hinge, BoxMesh.new(), _dark_wood, Vector3(-side * 1.28, y, 0.06), Vector3.ZERO, Vector3(2.5, 0.11, 0.08))
+			_add(hinge, BoxMesh.new(), _wood, Vector3(-side * 1.28, 0.7, 0.07), Vector3(0, 0, -14 * side), Vector3(2.5, 0.1, 0.06))
+			_leaves.append([hinge, side, out * FENCE])
+	_rng.state = before
 
 
 func _graves(root: Node3D) -> void:

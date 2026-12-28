@@ -34,6 +34,29 @@ func _init() -> void:
 		test_stands.append(_on_circle(TAU * (i + 0.5) / 7.0, 3.2))
 
 
+## The trees hold on to each other round the clearing.
+func _roots(root: Node3D) -> void:
+	var before := _rng.state
+	var loops: Array[Transform3D] = []
+	var moss: Array[Transform3D] = []
+	for i in 96:
+		var angle := TAU * i / 96.0
+		var size := _rng.randf_range(1.0, 1.55)
+		var turn := Basis.from_euler(Vector3(_rng.randf_range(-0.25, 0.25), angle + _rng.randf_range(-0.5, 0.5), 0)) * Basis.from_euler(Vector3(PI / 2.0, 0, 0))
+		var at := _on_circle(angle, radius + _rng.randf_range(0.6, 1.15))
+		loops.append(Transform3D(turn.scaled_local(Vector3(size, 1.0 + 0.5 * (i % 3), size * 1.15)), at + Vector3.UP * _rng.randf_range(-0.1, 0.3)))
+		moss.append(Transform3D(Basis.from_euler(Vector3(0, angle, 0)).scaled_local(Vector3(_rng.randf_range(0.7, 1.2), 0.35, 0.5)), at + Vector3.UP * size * 1.1))
+		moss.append(Transform3D(Basis.from_scale(Vector3(1.6, 1.0, 1.2)), _on_circle(angle, radius + 2.3)))
+	var loop := TorusMesh.new()
+	loop.inner_radius = 0.86
+	loop.outer_radius = 1.12
+	loop.rings = 11
+	loop.ring_segments = 5
+	_scatter(root, loop, _bark, loops)
+	_scatter(root, _blob(), _material(Color(0.13, 0.27, 0.2)), moss)
+	_rng.state = before
+
+
 func _build(root: Node3D) -> void:
 	_thatch = _material(Color(0.42, 0.34, 0.22))
 	_bark = _material(Color(0.2, 0.14, 0.13))
@@ -53,6 +76,9 @@ func _build(root: Node3D) -> void:
 		_lantern(root, Vector3(-3.0, 0, 18.0 * side), _dark_wood)
 	_grass(root)
 	_mushrooms(root)
+	_roots(root)
+	_edge(root, 1.5)
+	thrower = Color(0.3, 0.2, 0.15)
 	_witch_circle(root)
 	_build_hut(root)
 	_build_treehouse(root)

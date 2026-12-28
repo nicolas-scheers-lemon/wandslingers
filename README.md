@@ -71,15 +71,15 @@ goes back and forth between old Japan and Shibuya. Beat what lives on a square a
 are where you wake when all of you are down; whoever fell on the way gets up when a friend reaches one, or a boss is beaten. Three bosses, the last of them at the top. On the path of a thousand torii (there really are a thousand) the foxes send their fires down at you: hop over them, or step aside. Other stretches go over the roofs of a running train, up steam vents under a paper umbrella (they take turns, sway, or have crows and parcel drones in between, which fold your umbrella; if the steam stops you land in the hot spring below and wait for the next puff), up a pachinko machine while the balls come down, or up a waterfall on the backs of leaping carp. The bosses draw on the floor: get off whatever fills up, and jump over what runs at you. The daruma can only be hurt while it lies on its back, and gets up angrier each time. The skeleton at the top has two loose hands: break both, and only then can you hurt the skull, which tears itself off its neck and comes to bite. To start right away: `-- --climb`,
 `-- --climb=2` or `=3` for a later stage, `-- --climb=oni` (or `cat`, `daruma`, `fox`, `gasha`) for a boss, `-- --climb=torii` for the gates (or `steps`, `vanish`, `movers`, `ring`, `beam`, `drums`, `tower`, `scaffold`, `train`, `updraft`, `pachinko`, `koi`).
 
-**The tavern:** follow the crooked lanterns through the forest, or your ears. Blackjack against a mole (click for a coin or a card, wave your wand to stop), liar's dice against friends or the regulars
+**The tavern:** follow the crooked lanterns through the forest, or your ears. Blackjack against a mole (click for coins, wave your wand to be dealt in; then click for a card and wave to stop), liar's dice against friends or the regulars
 (W/S and A/D choose how many and which, click says it, a wave says "liar"), chickens that know one spell each, and a snail race, where you can throw drinks from the bar. All for coins you earn in the game.
 The house has 100 coins a day to lose; the pile on the bar is what is left of it. Broke? There are always dishes to wash.
 
 **The observatory:** the crooked tower beside the garden. Each arena hangs in front of the telescope as a small world, and clicking on one points the duel portal there. The owl downstairs has one dare a day, for 25 coins. The big owl on the balcony flies you down.
 
-**The sea:** walk on past the forest, over the cliffs and down the ledges. Fish from the jetty (click to throw, click again when the float goes under), or take the rowing boat out to the rock, where something lives. Nobody dies there: you wash up on the beach.
+**The sea:** follow the fish on the signposts through the forest, walk through the whale and up the white path to the fire, then down the ledges. To get back up, stand on the hole in the beach that breathes. Fish from the jetty (click to throw, click again when the float goes under), or take the rowing boat out to the rock, where something lives. Nobody dies there: you wash up on the beach.
 
-To go straight to any of these: `-- --visit=tavern` (or `cards`, `dice`, `pit`, `snails`, `sink`, `tower`, `loft`, `cliffs`, `beach`, `jetty`, `skerry`).
+To go straight to any of these: `-- --visit=tavern` (or `teacher`, `cards`, `dice`, `pit`, `snails`, `sink`, `tower`, `loft`, `cliffs`, `beach`, `jetty`, `skerry`).
 
 **Talking:** press T and write in the air. The letters appear over your head as you type them, on every screen; to friends who cannot see you, the words come to them.
 
@@ -88,7 +88,7 @@ With Steam open on both computers, your Steam friends who have the game running 
 pick you with the arrow keys and press Enter, and appear on the altar in your lair. Until Wandslingers has its own place on Steam, it shows up there as
 "Spacewar", Valve's test game. Without Steam, use addresses (Tab turns the stone over): your stone shows yours, and the other writes it on theirs. Up to four mages fit. Stand in the same portal together to go there together; the last
 one standing wins the round, and afterwards you all come back to the same lair. Whoever arrives during a duel waits at the door until then. A visitor goes home by putting out the bowl. Steam works from anywhere. Addresses work on the same network; from different houses, forward
-UDP port 7777 on the host's router. You both need the same version of the game, so pull first.
+UDP port 7777 on the host's router. You both need the same version of the game, so pull first; if they differ, a letter tells you.
 
 ## Where things are
 
@@ -108,7 +108,10 @@ UDP port 7777 on the host's router. You both need the same version of the game, 
 | `scripts/lair_grounds.gd`, `scripts/garden.gd` | The garden behind the house, and what grows, runs and purrs there |
 | `scripts/lair_tavern.gd`, `scripts/taproom.gd`, `scripts/table_*.gd`, `scripts/hen_*.gd`, `scripts/snail_*.gd`, `scripts/dish_sink.gd` | The tavern and everything you can bet on there |
 | `scripts/lair_tower.gd`, `scripts/observatory.gd`, `scripts/dares.gd` | The observatory: telescope, owls and the dare of the day |
+| `scripts/lair_shore.gd`, `scripts/shore_life.gd` | The way to the sea, what lies on the beach, and the sheep, gulls and crabs |
 | `scripts/lair_cliffs.gd`, `scripts/seaside.gd`, `scripts/serpent_look.gd`, `scripts/fishing.gd` | The cliffs, the beach, and what lives in the sea |
+| `scripts/teacher.gd`, `scripts/tortoise_look.gd` | The tortoise in the hall who teaches you to draw. `-- --first-time` shows the game as a new player sees it, without touching your own things |
+| `scripts/edition.gd`, `tools/stamp.gd` | Which version of the game this is, so two different ones do not play together |
 | `scripts/lair_place.gd`, `scripts/game_table.gd` | What all of those have in common: the host decides, everyone sees it |
 | `scripts/voyage.gd`, `shaders/odyssey.gdshaderinc` | The three seconds between worlds, and your face in them |
 | `scripts/trophies.gd` | What stands over the fire in the hall for each arena you have won in |

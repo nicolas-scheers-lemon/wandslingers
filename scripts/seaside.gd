@@ -53,6 +53,9 @@ func _ready() -> void:
 		var hump := part(_passer, ball(12), hide_, Vector3(i * 7.5, 0, 0), Vector3.ZERO, Vector3(8.5 - i * 0.7, 6.5 - 0.8 * i, 3.5 - 0.3 * i))
 		part(hump, cone(0.0, 0.16, 0.5, 4), hide_, Vector3(0, 0.6, 0), Vector3(0, 0, -20), Vector3(1.4, 1, 0.3))
 	_passer.visible = false
+	var life := ShoreLife.new()
+	life.game = game
+	add_child(life)
 
 
 func _exit_tree() -> void:
@@ -120,8 +123,13 @@ func there() -> Array:
 # --- You ---
 
 func visit(me: Player, pressed: bool, tag: WoodenTag, key: String) -> void:
-	if me.is_local and me.global_position.y < ROCK.y - 1.9 and me.global_position.z < ROCK.z + 20.0 and me.holder == null:
+	var at := me.global_position
+	var wet := at.y < ROCK.y - 1.85 and at.z < LairCliffs.STRAND - 6.0 or at.y < ROCK.y - 1.6 and at.z < LairCliffs.STRAND - 12.5  # up to your waist, or worse
+	if me.is_local and wet and me.holder == null:
 		ask("swim")
+	if me.is_local and _blow < 0.0 and me.is_on_floor() and over_hole(me.global_position):
+		_blow = 0.0  # do not ask twice
+		ask("blow")
 	if afloat.going >= 0.0 or flat(me.global_position, _boat.position) > 3.2 or absf(me.global_position.y - _boat.position.y) > 3.0:
 		return
 	tag.hang(_boat.position + Vector3.UP * 1.9, key)
@@ -145,21 +153,30 @@ func asked(who: int, what: String, _data: Variant) -> void:
 					if not other.is_bot and other.peer_id != who and riders.size() < _seats.size() and flat(other.global_position, _boat.position) < 4.5 and other.holder == null:
 						riders.append(other.peer_id)
 				tell("boat", {"at": afloat.at, "going": 0.0, "riders": riders})
+		"blow":
+			if p and flat(p.global_position, LairShore.BLOWHOLE) < 4.0 and Time.get_ticks_msec() > _breath:
+				_breath = Time.get_ticks_msec() + 1500
+				tell("blow")
 		"swim":
 			if p and Time.get_ticks_msec() > _swum.get(who, 0):
-				wash(p)
+				wash(p, LairCliffs.STRAND - 5.0)
 
 
 var _swum := {}  # who -> until when they are being washed ashore
 
 
 ## The sea takes somebody back to the beach. False when they were nowhere near it.
-func wash(who: Player) -> bool:
-	if who.is_bot or who.global_position.z > ROCK.z + 25.0:
+func wash(who: Player, from := ROCK.z + 25.0) -> bool:
+	if who.is_bot or who.global_position.z > from:
 		return false
 	_swum[who.peer_id] = Time.get_ticks_msec() + 1500
 	who.health = 100.0
-	tell("washed", who.peer_id)
+	var ashore := ASHORE
+	if who.global_position.z > ROCK.z + 25.0:  # off the beach: not far from where you went in
+		for x: float in [-30.5, -13.0, 10.5, 21.0, 30.0]:
+			if absf(x - who.global_position.x) < absf(ashore.x - who.global_position.x):
+				ashore.x = x
+	tell("washed", [who.peer_id, ashore])
 	return true
 
 
@@ -260,6 +277,10 @@ func happen(what: String, data: Variant) -> void:
 	match what:
 		"boat":
 			_board(data)
+		"blow":
+			_blow = 0.0
+			_blown = false
+			game.sounds.play_at("boil", LairShore.BLOWHOLE, 2.0)
 		"rise":
 			_angle = data[0]
 			health = data[1]
@@ -310,12 +331,13 @@ func happen(what: String, data: Variant) -> void:
 			game.climb.marks.clear(PLACE_ID)
 			game.sounds.cross_to("music")
 		"washed":
-			var p: Player = game.players.get(data)
+			var p: Player = game.players.get(data[0])
+			var ashore: Vector3 = data[1]
 			if p:
 				_spout(p.global_position, 1.2)
-				p.jump_to(ASHORE + Vector3(randf_range(-1.5, 1.5), 0, 0))
-				_spout(ASHORE + Vector3(0, -0.3, -1.5), 0.8)
-				game.sounds.play_at("splash", ASHORE, 0.0)
+				p.jump_to(ashore + Vector3(randf_range(-1.5, 1.5), 0, 0))
+				_spout(ashore + Vector3(0, -0.3, -1.5), 0.8)
+				game.sounds.play_at("splash", ashore, 0.0)
 				if p.is_local:
 					p.rotation.y = 0.0
 					p.push(Vector3(0, 3.0, 5.0))
@@ -372,7 +394,71 @@ func _board(data: Dictionary) -> void:
 			i += 1
 
 
+# --- The hole that breathes ---
+
+const GURGLE := 0.75  # before it blows
+const LIFT := 24.5  # straight up, with time to steer onto the cliff
+var _breath := 0  # host: when it may blow again
+var _blow := -1.0  # how long ago it was woken
+var _blown := false
+var _sigh := 3.0
+
+
+static func over_hole(where: Vector3) -> bool:
+	return flat(where, LairShore.BLOWHOLE) < 1.15 and where.y < 1.2
+
+
+## Stand on it, and it throws you higher than the cliff. Where you come down is up to you.
+func _breathe_out(delta: float) -> void:
+	var me := game.local_player()
+	if _blow < 0.0:
+		_sigh -= delta
+		if _sigh < 0.0:  # so you wonder what it does
+			_sigh = randf_range(3.5, 6.0)
+			_jet(1.7, 7)
+		return
+	_blow += delta
+	if _blow > GURGLE and not _blown:
+		_blown = true
+		_jet(LairCliffs.TOP + 1.5, 26)
+		game.sounds.play_at("splash", LairShore.BLOWHOLE, 6.0)
+		game.sounds.play_at("boom", LairShore.BLOWHOLE, -6.0)
+		if me and me.holder == null and over_hole(me.global_position):
+			me.push(Vector3(0, LIFT, 0))
+	if _blow > 2.2:
+		_blow = -1.0
+
+
+func _jet(high: float, drops: int) -> void:
+	var foam := paint(Color(0.72, 0.88, 0.92), 0.35)
+	var from := LairShore.BLOWHOLE
+	var time := 0.22 + high * 0.03
+	for i in 2:  # the water itself, thinner as it goes up
+		var tall := high * (1.0 if i == 0 else 0.6)
+		var water := ShaderMaterial.new()
+		water.shader = preload("res://shaders/jet.gdshader")
+		var pillar := part(game.effects, cone(0.2 + 0.2 * i, 0.3 + 0.2 * i, 1.0, 9), water, Vector3.ZERO, Vector3(0, i * 25, 0), Vector3(1, 0.05, 1))
+		(pillar.mesh as CylinderMesh).cap_top = false
+		pillar.global_position = from
+		var tween := pillar.create_tween()
+		tween.tween_method(func(t: float) -> void:
+			pillar.scale.y = maxf(0.02, tall * (1.0 - (t - 1.0) * (t - 1.0)))
+			pillar.global_position.y = from.y + pillar.scale.y / 2.0
+			water.set_shader_parameter("fade", 0.35 * maxf(0.0, t - 1.0)), 0.0, 2.0, time * 2.2)
+		tween.tween_callback(pillar.queue_free)
+	for i in drops:
+		var drop := part(game.effects, ball(6), foam, Vector3.ZERO, Vector3.ZERO, Vector3.ONE * randf_range(0.08, 0.26))
+		drop.global_position = from
+		var out := _out(randf() * TAU) * randf_range(0.3, 1.8)
+		var top := high * randf_range(0.5, 1.05)
+		var tween := drop.create_tween()
+		tween.tween_property(drop, "global_position", from + out * 0.5 + Vector3.UP * top, time).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		tween.tween_property(drop, "global_position", from + out, time * 1.1).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		tween.tween_callback(drop.queue_free)
+
+
 func _process(delta: float) -> void:
+	_breathe_out(delta)
 	_move_boat(delta)
 	_pass_by(delta)
 	var eye := get_viewport().get_camera_3d()

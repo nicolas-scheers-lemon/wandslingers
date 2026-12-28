@@ -22,12 +22,21 @@ var _laid := Node3D.new()
 var _slates: Array[Label3D] = []
 var _staked := 0
 var _next_cluck := 2.0
+var _ring := MeshInstance3D.new()  # round the one you would get, and the one you have
+var _chosen := -1
+var _chosen_at := 0
 
 
 func _ready() -> void:
 	place = "pit"
 	position = LairTavern.PIT + Vector3.UP * (LairTavern.PIT_FLOOR - 0.05)
 	add_child(_laid)
+	var hoop := TorusMesh.new()
+	hoop.outer_radius = 0.5
+	hoop.inner_radius = 0.42
+	_ring.mesh = hoop
+	_ring.material_override = paint(Color(1.0, 0.8, 0.35), 1.2)
+	add_child(_ring)
 	for side in 2:
 		var board := Node3D.new()
 		var x := -1.0 if side == 0 else 1.0
@@ -62,6 +71,8 @@ func visit(me: Player, pressed: bool, tag: WoodenTag, key: String) -> void:
 	var mine: Array = shown.bets.get(me.peer_id, [])
 	if not mine.is_empty() and (mine[0] != side or mine[1] >= MOST):
 		return
+	_chosen = side
+	_chosen_at = Time.get_ticks_msec()
 	tag.hang(_hens[side].global_position + Vector3.UP * 1.45, key if game.profile.coins >= BET else "", BET)
 	if pressed and _staked + BET <= MOST and stake(BET):
 		_staked += BET
@@ -230,8 +241,15 @@ func _dress() -> void:
 
 
 func _process(delta: float) -> void:
+	_ring.hide()
 	if _hens.size() < 2:
 		return
+	var mine: int = shown.bets.get(multiplayer.get_unique_id(), [-1, 0])[0]
+	if mine < 0 and Time.get_ticks_msec() - _chosen_at < 150:
+		mine = _chosen
+	if mine >= 0:
+		_ring.show()
+		_ring.position = _hens[mine].position * Vector3(1, 0, 1) + Vector3.UP * 0.08
 	_next_cluck -= delta
 	if _next_cluck < 0.0:
 		_next_cluck = randf_range(1.5, 5.0)

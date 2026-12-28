@@ -20,6 +20,7 @@ var luck_day := 0
 var dare_day := 0  # the last day you did something for the owl; see dares.gd
 var dare_count := 0
 var dare_paid := false
+var taught := false  # the tortoise showed you how it works; see teacher.gd
 
 var _path: String
 var _saving: bool
@@ -139,6 +140,17 @@ func wear(id: String) -> void:
 		_save()
 
 
+## Never had a wand, never won anything, and never been taught.
+func is_new() -> bool:
+	return not taught and owned.is_empty() and wins.is_empty()
+
+
+func learn() -> void:
+	_load()
+	taught = true
+	_save()
+
+
 ## The mirror turns you into another animal.
 func become(animal: String) -> void:
 	outfit.animal = animal
@@ -191,6 +203,7 @@ func _load() -> void:
 	dare_day = int(file.get_value("mage", "dare_day", 0))
 	dare_count = int(file.get_value("mage", "dare_count", 0))
 	dare_paid = bool(file.get_value("mage", "dare_paid", false))
+	taught = bool(file.get_value("mage", "taught", false))
 	outfit = Outfits.clean(file.get_value("mage", "outfit", {}))
 	for kind in Outfits.KINDS:
 		if not outfit[kind] in clothes:
@@ -212,4 +225,5 @@ func _save() -> void:
 	file.set_value("mage", "dare_day", dare_day)
 	file.set_value("mage", "dare_count", dare_count)
 	file.set_value("mage", "dare_paid", dare_paid)
+	file.set_value("mage", "taught", taught)
 	file.save(_path)

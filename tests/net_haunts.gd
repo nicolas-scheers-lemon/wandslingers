@@ -44,10 +44,13 @@ func _story() -> String:
 	cards.tap()
 	if not await _until(func() -> bool: return cards.shown.hands.size() == 2, 5.0):
 		return "not both at the cards: %s" % cards.shown
+	await create_timer(0.6).timeout
+	cards.wave()
 	if not await _until(func() -> bool: return cards.shown.phase in ["play", "house"], 8.0):
 		return "no cards"
 	if cards.shown.house[1] != -1 and cards.shown.phase == "play":
 		return "you can see his second card"
+	await create_timer(0.6).timeout
 	cards.wave()
 	if not await _until(func() -> bool: return cards.shown.phase == "done", 15.0):
 		return "he never finished"

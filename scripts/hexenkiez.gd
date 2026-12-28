@@ -66,6 +66,7 @@ func confine(where: Vector3) -> Vector3:
 
 
 func _build(root: Node3D) -> void:
+	thrower = Color(0.85, 0.2, 0.55)  # the paint on the walls
 	_wood = _material(Color(0.45, 0.32, 0.22))
 	_dark_wood = _material(Color(0.25, 0.17, 0.14))
 	_iron = _material(Color(0.13, 0.16, 0.17))

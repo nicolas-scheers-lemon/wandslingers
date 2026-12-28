@@ -61,6 +61,7 @@ func confine(where: Vector3) -> Vector3:
 
 
 func _build(root: Node3D) -> void:
+	thrower = BLOOD  # the crowd wants you down there
 	_travertine = _masonry(Color(0.5, 0.4, 0.3), 0.32, Vector2(1.5, 0.64))
 	_marble = _masonry(Color(0.62, 0.54, 0.46), 0.2, Vector2(3.0, 1.1))
 	_iron = _material(Color(0.2, 0.15, 0.13))

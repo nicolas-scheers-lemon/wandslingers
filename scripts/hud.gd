@@ -23,6 +23,7 @@ var _book: VBoxContainer
 var _book_wand := "none"
 var _stroke_tween: Tween
 var _letter: Node3D
+var _screen_button: Button
 
 @onready var game: Game = get_parent()
 @onready var _picture: Picture = game.get_node("LoFi")
@@ -86,6 +87,8 @@ func _fit_lens() -> void:
 
 ## On the way to a friend there is no mage to listen to the keys.
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
+		game.sounds.turn_screen()
 	if _waiting.calling() and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		leave_pressed.emit()
@@ -145,6 +148,11 @@ func set_paused(paused: bool) -> void:
 	if game.is_node_ready():
 		_leave_button.text = "Go home" if not game.in_lair or game.visiting() else "Stop playing"
 	_pause.visible = paused
+	_name_screen()
+
+
+func _name_screen() -> void:
+	_screen_button.text = "In a window" if game.sounds and game.sounds.is_full() else "Full screen"
 
 
 ## News arrives as a letter that drops in front of you.
@@ -276,7 +284,7 @@ func _spell_card(id: String) -> Control:
 func _build_pause() -> void:
 	_pause = ColorRect.new()
 	add_child(_pause)
-	_pause.size = Vector2(440, 580)
+	_pause.size = Vector2(440, 664)
 	_pause.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	_pause.material = ShaderMaterial.new()
 	_pause.material.shader = preload("res://shaders/parchment.gdshader")
@@ -293,10 +301,15 @@ func _build_pause() -> void:
 			get_tree().quit()
 		else:
 			leave_pressed.emit())
+	_screen_button = _button("", func() -> void:
+		game.sounds.turn_screen()
+		_name_screen.call_deferred())
+	box.add_child(_screen_button)
 	box.add_child(_leave_button)
 	var sounds: Sounds = game.get_node("Sounds")  # game is not ready yet
 	for bus: String in ["Music", "Effects"]:
 		box.add_child(_slider(bus, sounds.volume(bus), func(v: float) -> void: sounds.set_volume(bus, v)))
+	box.add_child(_slider("Mouse", sounds.mouse(), sounds.set_mouse))
 	box.add_child(_slider("Lens", sounds.lens(), sounds.set_lens))
 	box.add_child(_slider("Noise", sounds.noise(), sounds.set_noise))
 	var help := Label.new()

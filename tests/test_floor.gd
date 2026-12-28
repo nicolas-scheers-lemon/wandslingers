@@ -13,7 +13,7 @@ var deck: Dictionary
 
 
 func _initialize() -> void:
-	create_timer(1000.0).timeout.connect(quit.bind(2))
+	create_timer(1700.0).timeout.connect(quit.bind(2))
 	var part: String = OS.get_cmdline_user_args()[0]
 	var which := "gasha" if part == "skull" else part
 	Engine.time_scale = 6.0  # six times as many steps a second, each as long as in the game

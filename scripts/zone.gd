@@ -8,6 +8,7 @@ const BURN_EVERY := 0.5
 const SEEDED := 2.6
 const SEED_LIFE := 600.0
 const DIGESTS := 3.0
+const RISES := 0.25  # how long an Ice Wall takes to come up
 
 var game: Game
 var spell := ""
@@ -19,6 +20,7 @@ var _burn := 0.0
 var _age := 0.0
 var _jaws: Array[Node3D] = []
 var _fed := false
+var _struck: Array[Player] = []  # by the ice as it came up
 var prey: Player  # server only: who a Snapjaw holds
 
 
@@ -48,6 +50,8 @@ func _physics_process(delta: float) -> void:
 		game.server_remove_zone(id)
 	elif spell == "fire_ring":
 		_burn_things(delta)
+	elif spell == "ice_wall":
+		_freeze_things(delta)
 	elif spell == "snapjaw" and not _fed and _age > Spells.DATA.snapjaw.wakes:
 		_look_for_food()
 
@@ -66,6 +70,34 @@ func _burn_things(delta: float) -> void:
 		if enemy.global_position.distance_to(global_position) < data.radius:
 			_burn = BURN_EVERY
 			game._server_damage(enemy, data.damage * BURN_EVERY * power, power > 1.25, game.players.get(caster), true)
+
+
+## Its spikes throw you back when they come up under you. After that the ice bites whoever touches it.
+func _freeze_things(delta: float) -> void:
+	var data: Dictionary = Spells.DATA.ice_wall
+	var rising := _age < RISES
+	_burn -= delta
+	if not rising and _burn > 0.0:
+		return
+	var bitten := false
+	for foe in game.foes_of(caster):
+		if foe in _struck and rising:
+			continue
+		var at := to_local(foe.global_position)
+		var reach: float = 0.5 * foe.body_size()
+		if absf(at.x) > data.size.x / 2.0 + reach or absf(at.z) > data.size.z / 2.0 + reach or at.y < -1.0 or at.y > data.size.y - 0.3:
+			continue
+		foe.slow_time = maxf(foe.slow_time, data.slow)
+		if rising:
+			_struck.append(foe)
+			game._push.rpc(foe.peer_id, -global_basis.z * 9.0 + Vector3.UP * 5.0)
+			game._show_burst.rpc(foe.chest_position(), "ice", 1.0)
+			game._server_damage(foe, data.damage * power, power > 1.25, game.players.get(caster), true)
+		else:
+			bitten = true
+			game._server_damage(foe, data.frost * BURN_EVERY * power, false, game.players.get(caster), true)
+	if bitten:
+		_burn = BURN_EVERY
 
 
 func _look_for_food() -> void:

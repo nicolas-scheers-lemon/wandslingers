@@ -54,7 +54,7 @@ func _ready() -> void:
 
 
 ## Call every frame while the mage is there. No key means you cannot have it.
-func hang(where: Vector3, key_ := "", price_ := 0) -> void:
+func hang(where: Vector3, key_ := "", price_ := 0, over := false) -> void:
 	_fresh = true
 	if not visible or _anchor.distance_to(where) > 0.3:
 		_grown = 0.0
@@ -69,7 +69,7 @@ func hang(where: Vector3, key_ := "", price_ := 0) -> void:
 	var key_wide := 0.36 if key != "" else 0.0
 	var price_wide := 0.42 + _number.text.length() * 0.21 if price > 0 else 0.0
 	var wide := key_wide + price_wide + 0.16
-	_side = wide / 2.0 + 0.4
+	_side = 0.0 if over else wide / 2.0 + 0.4  # right over a thing in a row, or it seems to belong to the next one
 	_board.scale = Vector3(wide, 0.52, 0.06)
 	_letter.position = Vector3(-wide / 2.0 + 0.08 + key_wide / 2.0, -0.03, 0.04)
 	_coin.position = Vector3(-wide / 2.0 + 0.27 + key_wide, 0, 0.04)

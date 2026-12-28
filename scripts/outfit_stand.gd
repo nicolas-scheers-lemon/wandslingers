@@ -4,7 +4,12 @@ extends StaticBody3D
 ## and bright while you wear it.
 
 var id := ""
+var chosen := false  # you are trying this one on
+var others := false
+var _picked := 0.0
 var _ring := MeshInstance3D.new()
+var _halo := MeshInstance3D.new()
+var _spot := SpotLight3D.new()
 var _wood := Outfits._plain(Color(0.45, 0.3, 0.2))
 
 
@@ -24,6 +29,21 @@ func _ready() -> void:
 	add_child(_ring)
 	Outfits._put(self, Outfits._tube(0.4, 0.45, 0.08), _wood, Vector3(0, 0.04, 0))
 	show_state(false, false)
+	var hoop := TorusMesh.new()
+	hoop.outer_radius = 0.7
+	hoop.inner_radius = 0.6
+	_halo.mesh = hoop
+	_halo.material_override = Effects.glow(Color(1.0, 0.8, 0.35))
+	_halo.position.y = 0.04
+	_halo.hide()
+	add_child(_halo)
+	_spot.position = Vector3(0, 3.7, 0.9)
+	_spot.rotation_degrees.x = -72
+	_spot.spot_range = 5.0
+	_spot.spot_angle = 24.0
+	_spot.light_color = Color(1.0, 0.9, 0.7)
+	_spot.hide()
+	add_child(_spot)
 
 	# Mages face -Z, so turn everything but the cape round.
 	var front := Node3D.new()
@@ -73,6 +93,14 @@ func _ready() -> void:
 					on.position.y = 1.4 if data.on == "air" else 1.1
 					on.scale = Vector3.ONE * 1.5
 			Outfits.build_extra(on, id)
+
+
+func _process(delta: float) -> void:
+	_picked = move_toward(_picked, 1.0 if chosen else 0.0, delta * 5.0)
+	_halo.visible = _picked > 0.0
+	_spot.visible = _picked > 0.0
+	_halo.scale = Vector3(_picked, 1, _picked)
+	_spot.light_energy = 14.0 * _picked
 
 
 func show_state(owned: bool, worn: bool) -> void:

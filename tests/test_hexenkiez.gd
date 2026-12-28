@@ -69,7 +69,7 @@ func _initialize() -> void:
 			me.velocity = Vector3.ZERO
 			me.jump_to(Vector3(0, lift + 0.05, way.z * 14.0))
 			me.push(way * 40.0)
-			for k in 200:
+			for k in 260:  # the last bit for coming down, if the paint threw you back
 				me._move(way if k < 150 else Vector3.ZERO, 1.0 / 60.0)
 			var here := me.global_position
 			if here.y < -0.05 or here.x < Hexenkiez.EDGE.x - 0.01 or here.x > Hexenkiez.EDGE.y + 0.01 or absf(here.z) > Hexenkiez.WALL + 0.01 or me.is_airborne():

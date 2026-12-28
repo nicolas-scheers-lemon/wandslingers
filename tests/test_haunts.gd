@@ -22,7 +22,7 @@ func _initialize() -> void:
 	me = game.local_player()
 	me.set_physics_process(false)
 	places = game.keeper.places
-	_check("every place is there (%d)" % places.size(), places.size() == 9)
+	_check("every place is there (%d)" % places.size(), places.size() == 10)
 	if part in ["", "walk"]:
 		await _ways()
 	if part in ["", "play"]:
@@ -68,7 +68,31 @@ func _ways() -> void:
 	_check("down the cliffs%s (%s)" % [await _route(LairCliffs.path_down()), me.global_position.snapped(Vector3.ONE * 0.1)], me.global_position.y < 0.5 and me.global_position.z < -104.0)
 	_check("along the jetty%s" % await _route([Vector3(16, 0, -104.0), Vector3(16, 0, -110), Vector3(16, 0, -124)] as Array[Vector3]), absf(me.global_position.y - LairCliffs.JETTY.y) < 0.2)
 	await _walk(Vector3(24, 0, -124))
-	_check("and not off it (%.1f)" % me.global_position.x, me.global_position.x < 17.2)
+	_check("and off it, if you like (%.1f)" % me.global_position.x, me.global_position.x > 17.5)
+	# And back up, the quick way: straight up, and onto the cliff if you steer
+	for steer: bool in [false, true]:
+		me.jump_to(LairShore.BLOWHOLE + Vector3(0.3, 0.3, 0.2))
+		me.rotation.y = PI
+		me.is_local = true
+		me.set_physics_process(true)
+		var highest := 0.0
+		var aside := 0.0
+		for i in 260:
+			await physics_frame
+			highest = maxf(highest, me.global_position.y)
+			aside = maxf(aside, LairPlace.flat(me.global_position, LairShore.BLOWHOLE + Vector3(0.3, 0, 0.2)))
+			if steer and (me.global_position.y > LairCliffs.TOP or not me.is_physics_processing()):  # nobody holds the mouse here, so no keys
+				me.set_physics_process(false)
+				me._move(Vector3(0, 0, 1), 1.0 / 60.0)
+			if steer and highest > LairCliffs.TOP and me.is_on_floor():
+				break
+		me.set_physics_process(false)
+		me.is_local = false
+		if steer:
+			_check("steering in the air, you land on the cliff (%s)" % me.global_position.snapped(Vector3.ONE * 0.1), absf(me.global_position.y - LairCliffs.TOP) < 0.4 and me.is_on_floor())
+		else:
+			_check("the blowhole throws you straight up (%.1f high, %.2f aside)" % [highest, aside], highest > LairCliffs.TOP + 1.5 and aside < 0.15)
+		await create_timer(2.5).timeout
 	me.jump_to(LairCliffs.HIDEOUT + Vector3(0, 0.2, 0))
 	await _still(20)
 	_check("the smugglers' cave has a floor (%s)" % me.global_position.snapped(Vector3.ONE * 0.1), absf(me.global_position.y) < 0.4 and LairCliffs.in_hideout(me.global_position))
@@ -117,8 +141,12 @@ func _tables() -> void:
 	cards.tap()
 	cards.tap()
 	_check("two taps are ten coins", game.profile.coins == 90 and cards.shown.hands[1].bet == 10)
-	cards._wait = 0.0
-	await create_timer(0.2).timeout
+	await create_timer(0.5).timeout
+	cards.wave()
+	for i in 80:
+		if cards.shown.phase in ["play", "house"]:
+			break
+		await create_timer(0.05).timeout
 	_check("he deals", cards.shown.hands[1].cards.size() == 2 and cards.shown.house.size() == 2)
 	if cards.shown.phase == "play":
 		cards.wave()
@@ -132,6 +160,12 @@ func _tables() -> void:
 		await create_timer(0.05).timeout
 	await create_timer(0.1).timeout
 	_check("and pays what it is worth (%d)" % bet, cards.shown.phase in ["done", "idle"] and game.profile.coins == before + bet)
+	await create_timer(0.6).timeout
+	game.profile.coins = 50
+	cards.tap()
+	await create_timer(0.1).timeout
+	_check("and a tap starts the next one", cards.shown.phase == "bets" and cards.shown.hands[1].bet == 5 and cards._staked == 5 and game.profile.coins == 45)
+	game.profile.coins = before + bet
 	cards.stand_up()
 	await create_timer(0.7).timeout
 	_check("you get up again", not cards.seated and not game.keeper.is_reading())

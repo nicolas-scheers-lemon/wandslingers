@@ -1,6 +1,6 @@
 @tool
 class_name LairTower
-extends LairCliffs
+extends LairShore
 ## The observatory against the side of the house: owls in the rafters, a stair that winds past them, and a dome with a
 ## telescope. Only the place is here; what looks at you, and what you can look at, is in observatory.gd.
 

@@ -22,6 +22,10 @@ var _snails: Array[SnailLook] = []
 var _staked := 0
 var _mugs := {}  # who -> the drink in their hand
 var _laid := Node3D.new()
+var _strips: Array[MeshInstance3D] = []  # the lane of the snail you would get, and of the one you have
+var _flags: Array[Node3D] = []
+var _chosen := -1
+var _chosen_at := 0
 
 
 func _ready() -> void:
@@ -32,6 +36,16 @@ func _ready() -> void:
 		snail.scale = Vector3.ONE * 1.75
 		add_child(snail)
 		_snails.append(snail)
+		var skin := paint(SnailLook.COLORS[i], 1.0)
+		skin.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_strips.append(part(self, box(), skin, Vector3(-LairTavern.TRACK_LONG / 2.0, 0.022, _lane(i)), Vector3.ZERO, Vector3(LairTavern.TRACK_LONG + 1.1, 0.012, LairTavern.LANE - 0.05)))
+		var flag := Node3D.new()  # your colours on its back
+		flag.position = Vector3(0.17, 0.12, 0)
+		snail.add_child(flag)
+		part(flag, cone(0.008, 0.008, 0.42, 5), paint(Color(0.5, 0.33, 0.18)), Vector3(0, 0.2, 0))
+		part(flag, box(), paint(Color(0.96, 0.9, 0.7), 0.5), Vector3(0.12, 0.34, 0), Vector3.ZERO, Vector3(0.22, 0.15, 0.012))
+		part(flag, cone(0.05, 0.05, 0.03, 9), paint(Color(1.0, 0.72, 0.2), 0.8), Vector3(0.12, 0.34, 0), Vector3(90, 0, 0))
+		_flags.append(flag)
 	add_child(_laid)
 	for i in 8:  # what is on the bar, for throwing
 		var spot: Vector3 = LairTavern.INN + Vector3(0.0, 1.16, 0) + Vector3(sin(0.62 + i * 0.1), 0, cos(0.62 + i * 0.1)) * (2.65 + 0.2 * (i % 2)) - position
@@ -68,6 +82,7 @@ func visit(me: Player, pressed: bool, tag: WoodenTag, key: String) -> void:
 	if _mugs.has(me.peer_id):  # at whichever is most in front of you
 		var best := _aim(me)
 		if best >= 0:
+			_choose(best)
 			tag.hang(_snails[best].global_position + Vector3.UP * 0.95, key)
 			if pressed:
 				ask("throw", best)
@@ -75,13 +90,13 @@ func visit(me: Player, pressed: bool, tag: WoodenTag, key: String) -> void:
 	if shown.phase == "wait":
 		var start := position + Vector3(0.1, 0, -1.2)
 		if flat(at, start) < 2.4 and at.z < position.z:
-			# From left to right as you stand there
-			var which := clampi(roundi((at.x - position.x) / 0.55 + 1.5), 0, 3)
+			var which := _looked_at(me)
 			var mine: Array = shown.bets.get(me.peer_id, [])
 			if not mine.is_empty():
 				which = mine[0]
 				if mine[1] >= MOST:
 					return
+			_choose(which)
 			tag.hang(_snails[which].global_position + Vector3.UP * 0.95, key if game.profile.coins >= BET else "", BET)
 			if pressed and _staked + BET <= MOST and stake(BET):
 				_staked += BET
@@ -93,6 +108,23 @@ func visit(me: Player, pressed: bool, tag: WoodenTag, key: String) -> void:
 			if pressed:
 				ask("mug")
 			return
+
+
+func _choose(which: int) -> void:
+	if which != _chosen:
+		game.sounds.play("clunk", -18.0)
+	_chosen = which
+	_chosen_at = Time.get_ticks_msec()
+
+
+## The lane you look at, or the nearest one to that.
+func _looked_at(me: Player) -> int:
+	var eye := me.camera.global_position
+	var way := -me.camera.global_basis.z
+	if way.y > -0.02:
+		return 3 if position.z > eye.z else 0
+	var spot := eye + way * ((position.y + 0.2 - eye.y) / way.y)
+	return clampi(roundi((spot.z - position.z) / LairTavern.LANE + 1.5), 0, 3)
 
 
 func _aim(me: Player) -> int:
@@ -263,10 +295,19 @@ func _throw(data: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	if Time.get_ticks_msec() - _chosen_at > 150:
+		_chosen = -1
+	var mine: Array = shown.bets.get(multiplayer.get_unique_id(), [-1, 0])
 	for i in 4:
+		var picked := i == _chosen
+		_strips[i].visible = picked or i == mine[0]
+		(_strips[i].material_override as StandardMaterial3D).albedo_color.a = 0.6 if picked and shown.phase == "wait" else 0.3
+		_flags[i].visible = i == mine[0]
+		var hop := absf(sin(Time.get_ticks_msec() / 160.0)) * 0.12 if picked and shown.phase == "wait" else 0.0
+		_snails[i].scale = Vector3.ONE * lerpf(_snails[i].scale.x, 2.2 if picked else 1.75, minf(1.0, delta * 12.0))
 		var x := lerpf(_snails[i].position.x, -float(shown.at[i]), minf(1.0, delta * 5.0))
 		_snails[i].pace = absf(x - _snails[i].position.x) / maxf(delta, 0.001)
-		_snails[i].position = Vector3(x, 0.02, _lane(i))
+		_snails[i].position = Vector3(x, 0.02 + hop, _lane(i))
 		_snails[i].mood = shown.moods[i]
 	for who: int in _mugs:
 		var holder: Player = game.players.get(who)

@@ -777,6 +777,28 @@ def coo(r):
     return reverb(b, 0.35)
 
 
+def baa(r):
+    """A sheep has an opinion."""
+    b = silence(0.95)
+    long = 0.62
+    for i in range(16):  # it wobbles
+        at = i * long / 16
+        f = 330 - 5 * i + (14 if i % 2 else -14)
+        add(b, tone(0.07, f, f - 6, decay=7, attack=0.012, fm=2.4, ratio=1, fm_decay=1), at, 0.8 if i else 0.4)
+        add(b, noise(r, 0.06, 1100, 900, 5, decay=9, attack=0.01), at, 0.35)
+    return reverb(b, 0.2)
+
+
+def gull(r):
+    """Mine, says a gull."""
+    b = silence(1.7)
+    for at, long, f, z, g in ((0.0, 0.42, 1250, 860, 1.0), (0.46, 0.2, 1330, 960, 0.7), (0.7, 0.19, 1300, 930, 0.6), (0.93, 0.18, 1240, 880, 0.45)):
+        add(b, tone(0.07, f * 0.75, f, decay=1, attack=0.03, fm=1.4, ratio=1, fm_decay=1), at, g * 0.6)
+        add(b, tone(long, f, z, decay=3, attack=0.02, fm=1.7, ratio=1, fm_decay=1), at + 0.05, g)
+        add(b, noise(r, long, f * 2, z * 2, 4, decay=4, attack=0.03), at + 0.05, g * 0.3)
+    return reverb(b, 0.4)
+
+
 def flap(r):
     """An umbrella opens in your face."""
     b = silence(0.5)
@@ -1514,7 +1536,7 @@ SOUNDS = {f.__name__: (f, p) for f, p in (
     (skate, .5), (pickup, .6), (cast_boulder, .7), (hit_boulder, .9), (stone_skin, .7), (quake, .9),
     (cast_air_slash, .55), (hit_air_slash, .7), (whirlwind, .6), (rune_shield, .55), (leap, .6), (hop, .5), (clash, .75), (void, .8), (page, .4), (scratch, .3), (cast_soul_drain, .6),
     (hit_soul_drain, .65), (cloak, .55), (cast_bloodthorn, .7), (hit_bloodthorn, .75), (briar, .5), (snapjaw, .55), (snap, .8), (swap, .6), (coin, .5), (gunshot, .9), (ricochet, .5), (boom, .9), (throw, .45), (drink, .6), (slap, .85), (croak, .5), (hoot, .45), (boing, .55), (chime, .45), (shriek, .55), (purr, .6), (toll, .75), (heart, .8), (stomp, .85), (spur, .5), (grunt, .85), (rattle, .65), (whisper, .7), (moan, .7), (howl, .75), (snarl, .8), (lion, .95), (cackle, .55), (squeak, .5), (clank, .7), (gong, .8), (rooster, .6), (boil, .65), (splash, .55), (pluck, .55), (smash, .65), (brew, .55), (potion, .6), (portal, .6), (deflect, .6), (critical_hit, .85), (fizzle, .5), (hurt, .8), (blocked, .55), (round_start, .7),
-    (win, .65), (lose, .65), (draw_loop, .35), (ambience, .5), (music, .6), (showdown, .6), (gladiators, .62), (shrine, .6), (neon, .6), (clunk, .6), (taiko, .85), (oni, .85), (meow, .75), (yip, .6), (coo, .5), (flap, .55))}
+    (win, .65), (lose, .65), (draw_loop, .35), (ambience, .5), (music, .6), (showdown, .6), (gladiators, .62), (shrine, .6), (neon, .6), (clunk, .6), (taiko, .85), (oni, .85), (meow, .75), (yip, .6), (coo, .5), (baa, .5), (gull, .4), (flap, .55))}
 for n in (1, 2, 3):
     SOUNDS["step%d" % n] = (step, .5)
 

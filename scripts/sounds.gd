@@ -67,6 +67,8 @@ const EFFECTS := {
 	"groan": preload("res://audio/groan.wav"),
 	"yip": preload("res://audio/yip.wav"),
 	"coo": preload("res://audio/coo.wav"),
+	"baa": preload("res://audio/baa.wav"),
+	"gull": preload("res://audio/gull.wav"),
 	"flap": preload("res://audio/flap.wav"),
 	"boil": preload("res://audio/boil.wav"),
 	"clink": preload("res://audio/clink.wav"),
@@ -137,6 +139,10 @@ var _muffle: AudioEffectLowPassFilter
 
 func _ready() -> void:
 	_settings.load(SETTINGS)
+	if Engine.get_main_loop().get_script() != null:  # test scripts draw with a mouse of their own, in a window
+		_settings.set_value("hands", "mouse", 0.5)
+	elif full_screen():
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	for bus: String in ["Music", "Effects"]:
 		if AudioServer.get_bus_index(bus) < 0:
 			AudioServer.add_bus()
@@ -289,6 +295,34 @@ func lens() -> float:
 
 func set_lens(value: float) -> void:
 	_keep("view", "lens", value)
+
+
+## How fast the mouse is, for looking and for drawing: half is as it comes, the ends are three times slower and faster.
+func mouse() -> float:
+	return clampf(_settings.get_value("hands", "mouse", 0.5), 0.0, 1.0)
+
+
+func set_mouse(value: float) -> void:
+	_keep("hands", "mouse", value)
+
+
+func mouse_speed() -> float:
+	return pow(3.0, mouse() * 2.0 - 1.0)
+
+
+func full_screen() -> bool:
+	return _settings.get_value("view", "full", 0.0) > 0.5
+
+
+## The window can also have been changed by its own buttons, so look at what it is now.
+func turn_screen() -> void:
+	var full := not is_full()
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if full else DisplayServer.WINDOW_MODE_WINDOWED)
+	_keep("view", "full", 1.0 if full else 0.0)
+
+
+static func is_full() -> bool:
+	return DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
 
 
 ## How worn the camera's tape is: 0 is a clean picture.

@@ -357,6 +357,7 @@ func _draw(shape: PackedVector2Array) -> void:
 
 func _walk_up(stand: WandStand, offset: Vector3) -> void:
 	me.jump_to((stand.global_position + offset) * Vector3(1, 0, 1))
+	me.rotation.y = atan2(offset.x, offset.z)  # and looks at it
 
 
 func _walk(to: Vector3) -> void:

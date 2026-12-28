@@ -17,6 +17,8 @@ const JETTY := Vector3(16.0, 0.55, -125.0)  # its far end
 const JETTY_LONG := 18.0
 const HIDEOUT := Vector3(-12.0, 0, -96.8)  # the smugglers'
 const WRECK := Vector3(-24.0, 0, -110.0)
+const STACKS: Array[Array] = [[Vector3(38, 0, -132), 3.8, 9.0], [Vector3(49, 0, -143), 2.6, 11.0], [Vector3(-38, 0, -139), 3.4, 13.0], [Vector3(-62, 0, -126), 3.4, 14.0], [Vector3(60, 0, -126), 3.0, 14.0]]  # where, how wide, how high
+const LIGHTHOUSE := Vector3(38.0, 8.6, -132.0)  # on the first of them
 const ROWBOAT := Vector3(18.0, -0.2, -121.5)
 const SKERRY := Vector3(-6.0, 1.0, -172.0)  # a rock far out, in the road of the moon
 const SKERRY_WIDE := 8.5
@@ -24,12 +26,19 @@ const SKERRY_WIDE := 8.5
 const LEDGES: Array[Vector2] = [Vector2(TOP, 9.5), Vector2(5.0, 9.5), Vector2(5.0, 0.3)]
 
 var _waves := ShaderMaterial.new()
+var _chalk := ShaderMaterial.new()
 
 
 ## Up from the forest, without the cliffs.
 static func rise(z: float) -> float:
 	var part := clampf((-67.5 - z) / 23.0, 0.0, 1.0)
 	return TOP * lerpf(part, smoothstep(0.0, 1.0, part), 0.45)
+
+
+## The path over the downs winds a little.
+static func way_x(z: float) -> float:
+	var part := clampf((-66.0 - z) / 26.0, 0.0, 1.0)
+	return sin(part * TAU) * (0.9 + 1.7 * part)
 
 
 static func ledge(which: int, x: float) -> float:
@@ -51,6 +60,7 @@ func _cliffs(root: Node3D) -> void:
 	var before := _rng
 	_rng = RandomNumberGenerator.new()
 	_rng.seed = 77
+	_chalk.shader = preload("res://shaders/chalk.gdshader")
 	_headland(root)
 	_bridge(root)
 	_smugglers(root)
@@ -58,6 +68,7 @@ func _cliffs(root: Node3D) -> void:
 	_sea(root)
 	_jetty(root)
 	_wreck(root)
+	_ends(root)
 	_skerry(root)
 	_rng = before
 
@@ -124,34 +135,27 @@ func _headland(root: Node3D) -> void:
 				var size := up.length() / 2.0
 				up = up.normalized()
 				var middle: Vector3 = (three[0] + three[1] + three[2]) / 3.0
-				var color := Color(0.72, 0.72, 0.69) * _rng.randf_range(0.86, 1.05)  # chalk
-				if fposmod(middle.y + 0.3 * sin(middle.x * 0.3), 2.3) < 0.45:
-					color = Color(0.45, 0.46, 0.5)  # a band of flint
-				elif middle.y < 1.6:
-					color = Color(0.42, 0.47, 0.42) * _rng.randf_range(0.8, 1.1)  # weed, where the spray gets
+				var color := Color(0.88, 0.88, 0.85) * _rng.randf_range(0.97, 1.03)  # chalk
+				color.a = 1.0
 				if up.y > 0.66 and kind == 2:
-					color = Color(0.56, 0.54, 0.49) * _rng.randf_range(0.9, 1.06)
-				elif up.y > 0.6:
-					color = Color(0.15, 0.24, 0.17) * _rng.randf_range(0.85, 1.15)
-					if Geometry2D.get_closest_point_to_segment(Vector2(middle.x, middle.z), Vector2(0, -66), Vector2(0, -92)).distance_to(Vector2(middle.x, middle.z)) < 1.2:
-						color = Color(0.4, 0.39, 0.35)
-					elif middle.x > -36.0 and middle.x < 38.0:
+					color = Color(0.72, 0.7, 0.62, 0.5)
+				elif absf(up.y) > 0.6 and (kind == 0 or middle.y > TOP - 0.4 and (middle.x < BAY.x or middle.x > BAY.y)):
+					color = Color(0.17, 0.27, 0.19, 0.5)
+					if middle.x > -36.0 and middle.x < 38.0:
 						for n in mini(int(size * 2.2), 9):
 							var u := _rng.randf()
 							var v := _rng.randf() * (1.0 - u)
 							var tall := _rng.randf_range(0.2, 0.65)
 							var tilt := Basis.from_euler(Vector3(_rng.randf_range(-0.5, -0.1), _rng.randf_range(-0.6, 0.6), _rng.randf_range(-0.3, 0.3)))
-							blades.append(Transform3D(tilt.scaled_local(Vector3(1, tall, 1)), three[0] + (three[1] - three[0]) * u + (three[2] - three[0]) * v + Vector3.UP * tall * 0.4))
+							var foot: Vector3 = three[0] + (three[1] - three[0]) * u + (three[2] - three[0]) * v
+							if absf(foot.x - way_x(foot.z)) > 1.15:
+								blades.append(Transform3D(tilt.scaled_local(Vector3(1, tall, 1)), foot + Vector3.UP * tall * 0.4))
 				mesh.set_normal(up)
 				mesh.set_color(color)
 				for corner: Vector3 in three:
 					mesh.add_vertex(corner)
-	var paint := _material(Color.WHITE)
-	paint.vertex_color_use_as_albedo = true
-	paint.vertex_color_is_srgb = true
-	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var made := mesh.commit()
-	_add(land, made, paint, Vector3.ZERO)
+	_add(land, made, _chalk, Vector3.ZERO)
 	var solid := made.create_trimesh_shape()
 	solid.backface_collision = true
 	_collider(land, solid, Vector3.ZERO)
@@ -162,7 +166,7 @@ func _headland(root: Node3D) -> void:
 	var gold: Array[Transform3D] = []
 	for i in 150:
 		var at := Vector3(_rng.randf_range(DOWNS.position.x, DOWNS.end.x), 0, _rng.randf_range(-92.0, -74.0))
-		if absf(at.x) < 2.0:
+		if absf(at.x - way_x(at.z)) < 2.4 or absf(at.x) < 1.6:
 			continue
 		at.y = rise(at.z)
 		if i % 6:
@@ -292,7 +296,6 @@ func _beach(root: Node3D) -> void:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rows: Array[float] = [-90.0, -99.0, -103.0, -106.0, -109.0, -112.0, -116.0, -126.0]
-	var color := Color(0.55, 0.5, 0.42)
 	for i in 40:
 		for k in rows.size() - 1:
 			var corners: Array[Vector3] = []
@@ -300,34 +303,31 @@ func _beach(root: Node3D) -> void:
 				var z := rows[at[1]]
 				corners.append(Vector3(-78.0 + at[0] * 4.25, sand(z), z))
 			tool.set_normal(Vector3.UP)
-			tool.set_color((color if rows[k] > -108.0 else Color(0.33, 0.32, 0.32)) * _rng.randf_range(0.9, 1.06))  # wet, further on
 			for n: int in [0, 2, 3, 0, 1, 2]:
 				tool.add_vertex(corners[n])
-	var paint := _material(Color.WHITE)
-	paint.vertex_color_use_as_albedo = true
-	paint.vertex_color_is_srgb = true
-	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var paint := ShaderMaterial.new()
+	paint.shader = preload("res://shaders/sand.gdshader")
 	var mesh := tool.commit()
 	_add(root, mesh, paint, Vector3.ZERO)
 	var solid := mesh.create_trimesh_shape()
 	solid.backface_collision = true
 	_collider(root, solid, Vector3.ZERO)
 	# What fell off the cliff, and what the sea brought
-	var chalk := _material(Color(0.62, 0.62, 0.6))
+	var lumps: Array[ArrayMesh] = [_rough(_ball(), 0.055, 1), _rough(_ball(), 0.07, 2), _rough(_ball(), 0.05, 3)]
 	for i in 26:
 		var at := Vector3(_rng.randf_range(-33.0, 35.0), 0, _rng.randf_range(-112.0, -105.0))
 		if absf(at.x - JETTY.x) < 3.0 or absf(at.x - HIDEOUT.x) < 3.2 or at.distance_to(WRECK) < 8.0 or at.x > 19.0 and at.x < 25.0:
 			continue
 		var size := _rng.randf_range(0.3, 1.1)
 		at.y = sand(at.z)
-		_add(root, _blob(), chalk if i % 3 else _stone, at + Vector3.UP * size * 0.15, Vector3(_rng.randf() * 40, _rng.randf() * 360, 0), Vector3(1.2, 0.8, 1.0) * size)
+		_add(root, lumps[i % 3], _chalk if i % 3 else _stone, at + Vector3.UP * size * 0.15, Vector3(_rng.randf() * 40, _rng.randf() * 360, 0), Vector3(1.2, 0.8, 1.0) * size)
 		if size > 0.6:
 			_collider(root, _tube_shape(size * 0.5, size * 0.8), at + Vector3.UP * size * 0.2)
 	for pool: Vector3 in [Vector3(4.5, 0, -107.6), Vector3(9.0, 0, -109.0), Vector3(-3.0, 0, -108.4)]:
 		pool.y = sand(pool.z) + 0.03
-		_add(root, _cone(0.9, 0.9, 0.02, 11), _material(Color(0.15, 0.55, 0.62), 0.6), pool, Vector3.ZERO, Vector3(1.3, 1, 0.9))
+		_add(root, _cone(0.9, 0.9, 0.02, 11), _material(Color(0.07, 0.3, 0.36), 0.45), pool, Vector3.ZERO, Vector3(1.3, 1, 0.9))
 		for i in 11:
-			_add(root, _blob(), _stone, pool + _on_circle(TAU * i / 11.0, 1.0) * Vector3(1.3, 1, 0.9), Vector3(0, i * 40, 0), Vector3(0.5, 0.35, 0.4))
+			_add(root, lumps[i % 3], _stone, pool + _on_circle(TAU * i / 11.0, 1.0) * Vector3(1.3, 1, 0.9), Vector3(i * 25, i * 40, 0), Vector3(0.5, 0.35, 0.4) * _rng.randf_range(0.75, 1.3))
 		for i in 4:  # anemones
 			_add(root, _cone(0.09, 0.03, 0.1, 6), _material([Color(1.0, 0.4, 0.5), Color(1.0, 0.7, 0.3)][i % 2], 0.8), pool + _on_circle(i * 1.7, 0.5) + Vector3.UP * 0.03)
 		_glow_light(root, pool + Vector3.UP * 0.5, Color(0.3, 0.9, 0.95), 1.6, 3.0)
@@ -350,6 +350,31 @@ func _beach(root: Node3D) -> void:
 		_collider(root, _tube_shape(0.24, 1.9), fire + Vector3(1.7 * side, 0.18, 0.2), Vector3(90, 14 * side, 0))
 
 
+## Where the beach stops the cliffs have come down, and up on the grass the gorse is too thick.
+func _ends(root: Node3D) -> void:
+	var lumps: Array[ArrayMesh] = [_rough(_ball(), 0.055, 11), _rough(_ball(), 0.06, 12), _rough(_ball(), 0.05, 13)]
+	for side: float in [-1.0, 1.0]:
+		var x := DOWNS.position.x - 1.6 if side < 0.0 else DOWNS.end.x + 1.6
+		for i in 9:
+			var size := (7.4 - 0.5 * i) * _rng.randf_range(0.85, 1.1)
+			var at := Vector3(x + side * _rng.randf_range(0.2, 1.3), 0, STRAND - 0.5 - i * 2.1)
+			at.y = sand(at.z) + size * 0.17
+			var turn := Vector3(_rng.randf_range(-20, 20), _rng.randf() * 360, _rng.randf_range(-20, 20))
+			_add(root, lumps[i % 3], _chalk, at, turn, Vector3(1.0, 1.05, 0.95) * size)
+			var solid := lumps[i % 3].create_convex_shape()
+			for k in solid.points.size():
+				solid.points[k] *= size
+			_collider(root, solid, at, turn)
+			_add(root, lumps[(i + 1) % 3], _stone if i % 2 else _chalk, at + Vector3(-side * size * 0.45, -size * 0.2, _rng.randf_range(-1, 1)), turn * 2.0, Vector3.ONE * _rng.randf_range(0.7, 1.5))
+		for i in 9:
+			var z := -67.5 - i * 3.0
+			var bush := BoxShape3D.new()
+			bush.size = Vector3(1.6, 3.4, 3.2)
+			_collider(root, bush, Vector3(x + side * 0.1, rise(z), z), Vector3.ZERO, Player.EDGES)
+	# The forest's own thicket goes on behind the downs
+	_hedge_row(root, Vector3(6.4, 0, -66.2), Vector3(DOWNS.end.x + 1.0, 0, -66.2), 31)
+
+
 func _sea(root: Node3D) -> void:
 	var sheet := PlaneMesh.new()
 	sheet.size = Vector2(700, 330)
@@ -360,17 +385,49 @@ func _sea(root: Node3D) -> void:
 	water.name = "Sea"
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Stacks that the cliffs left behind, one with a hole through it
-	var chalk := _material(Color(0.6, 0.61, 0.62))
-	var turf := _material(Color(0.14, 0.22, 0.17))
-	for stack: Array in [[Vector3(38, 0, -132), 3.6, 13.0], [Vector3(47, 0, -141), 2.6, 9.0], [Vector3(-40, 0, -138), 4.2, 12.0], [Vector3(-55, 0, -128), 3.4, 14.0], [Vector3(56, 0, -128), 3.0, 14.0]]:
-		for k in 4:
-			var high: float = stack[2] / 4.0
-			var wide: float = stack[1] * (1.0 + 0.12 * ((k + 1) % 3)) * (1.1 - 0.08 * k)
-			_add(root, _cone(wide * 0.94, wide, high + 0.1, 8), chalk, stack[0] + Vector3(0.3 * sin(k * 2.0), high * (k + 0.5) - 1.0, 0.2 * cos(k * 3.0)), Vector3(0, k * 27, 0))
-		_add(root, _cone(stack[1] * 0.85, stack[1] * 0.92, 0.4, 8), turf, stack[0] + Vector3.UP * (stack[2] - 1.0))
-	for i in 5:  # the arch
-		var angle := lerpf(-1.4, 1.4, i / 4.0)
-		_add(root, BoxMesh.new(), chalk, Vector3(-46.5, 5.0, -135.0) + Vector3(sin(angle) * 5.0, cos(angle) * 4.0, -sin(angle) * 1.5), Vector3(0, 12, -rad_to_deg(angle)), Vector3(3.6, 2.8, 3.0))
+	for stack: Array in STACKS:
+		var high: float = stack[2] + 2.0
+		var pillar := _cone(stack[1] * 0.86, stack[1] * 1.25, high, 11)
+		pillar.rings = 7
+		_add(root, _rough(pillar, stack[1] * 0.13, int(stack[0].x), true), _chalk, stack[0] + Vector3.UP * (high / 2.0 - 2.0))
+	var arch := TorusMesh.new()  # stands on its side, half under water
+	arch.inner_radius = 3.6
+	arch.outer_radius = 8.2
+	arch.rings = 18
+	arch.ring_segments = 8
+	_add(root, _rough(arch, 0.8, 9), _chalk, Vector3(-47.0, 0.5, -134.0), Vector3(90, 20, 0), Vector3(1.0, 1.3, 1.15))
+
+
+func _ball() -> SphereMesh:
+	var ball := _blob()
+	ball.radial_segments = 7
+	ball.rings = 4
+	return ball
+
+
+## Any shape, but weathered: every corner moved a little and every face flat. turf: grass where it is level on top.
+func _rough(shape: PrimitiveMesh, much: float, luck: int, turf := false) -> ArrayMesh:
+	var data := shape.get_mesh_arrays()
+	var points: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+	var faces: PackedInt32Array = data[Mesh.ARRAY_INDEX]
+	for i in points.size():  # corners in the same spot move the same way
+		var key := points[i].snapped(Vector3.ONE * 0.01) + Vector3.ONE * luck * 3.7
+		points[i] += Vector3(sin(key.dot(Vector3(12.9, 78.2, 37.7)) * 3.1), 0.6 * sin(key.dot(Vector3(39.3, 11.1, 83.1)) * 2.7), sin(key.dot(Vector3(73.1, 52.2, 9.7)) * 3.3)) * much
+	var out := SurfaceTool.new()
+	out.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, faces.size(), 3):
+		var a := points[faces[i]]
+		var b := points[faces[i + 1]]
+		var c := points[faces[i + 2]]
+		var up := (c - a).cross(b - a)
+		if up.length() < 0.00001:
+			continue
+		up = up.normalized()
+		out.set_normal(up)
+		out.set_color(Color(0.17, 0.27, 0.19, 0.5) if turf and up.y > 0.6 and a.y > 0.0 else Color(0.88, 0.88, 0.85, 1.0 if turf else 0.93))
+		for corner: Vector3 in [a, b, c]:
+			out.add_vertex(corner)
+	return out.commit()
 
 
 func _jetty(root: Node3D) -> void:
@@ -406,10 +463,11 @@ func _skerry(root: Node3D) -> void:
 	_add(rock, _cone(SKERRY_WIDE, SKERRY_WIDE + 0.5, 1.0, 18), slab, Vector3(0, -0.5, 0))
 	_add(rock, _cone(SKERRY_WIDE + 0.4, SKERRY_WIDE + 2.2, 3.0, 14), wet, Vector3(0, -2.3, 0), Vector3(0, 9, 0))
 	_collider(rock, _tube_shape(SKERRY_WIDE, 4.0), Vector3(0, -2.0, 0))
+	var crust := _rough(_ball(), 0.06, 5)
 	for i in 26:  # broken edges, too low to hide behind
 		var angle := TAU * i / 26.0 + _rng.randf() * 0.15
 		var size := _rng.randf_range(0.8, 1.7)
-		_add(rock, _blob(), slab if i % 3 else wet, _on_circle(angle, SKERRY_WIDE + _rng.randf_range(0.0, 0.5)) + Vector3.DOWN * size * 0.42, Vector3(_rng.randf() * 40, _rng.randf() * 360, 0), Vector3(1.3, 0.9, 1.0) * size)
+		_add(rock, crust, slab if i % 3 else wet, _on_circle(angle, SKERRY_WIDE + _rng.randf_range(0.0, 0.5)) + Vector3.DOWN * size * 0.42, Vector3(_rng.randf() * 40, _rng.randf() * 360, 0), Vector3(1.3, 0.9, 1.0) * size)
 	for i in 16:  # cracks and puddles
 		var at := _on_circle(_rng.randf() * TAU, sqrt(_rng.randf()) * (SKERRY_WIDE - 1.2))
 		if i % 2:

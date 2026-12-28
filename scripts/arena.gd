@@ -8,6 +8,7 @@ extends Node3D
 var rooms: Array[AABB] = []  # where mages may be, if that is not simply everything within the radius
 var walkable := AABB()  # where bots may go; empty means all of it
 var radius := 18.3
+var thrower := Color.TRANSPARENT  # of what throws back whoever leaps over the edge; see threw_back()
 ## The music that plays here; see MUSIC in sounds.gd.
 var tune := "music"
 ## The lowest place a mage can stand.
@@ -64,6 +65,9 @@ func _build(root: Node3D) -> void:
 		_tree(root, _on_circle(angle, _rng.randf_range(22.0, 36.0)), bark, leaves)
 	_grass(root)
 	_mushrooms(root)
+	_brambles(root)
+	_edge(root, 1.5)
+	thrower = Color(0.34, 0.16, 0.42)
 	for i in 8:
 		_lantern(root, _on_circle(TAU * (i + 0.5) / 8.0, 19.8), bark)
 	_hut(root, _on_circle(PI * 0.75, 25.0))
@@ -338,7 +342,7 @@ func _mushrooms(parent: Node) -> void:
 	var stems: Array[Transform3D] = []
 	for i in 90:
 		var size := _rng.randf_range(0.6, 1.5)
-		var where := _on_circle(TAU * i / 90.0 + _rng.randf_range(-0.02, 0.02), radius + 0.4 + _rng.randf_range(-0.15, 0.3))
+		var where := _on_circle(TAU * i / 90.0 + _rng.randf_range(-0.02, 0.02), radius + 0.05 + _rng.randf_range(-0.15, 0.2))
 		stems.append(Transform3D(Basis.from_scale(Vector3.ONE * size), where + Vector3.UP * 0.12 * size))
 		caps.append(Transform3D(Basis.from_scale(Vector3.ONE * size), where + Vector3.UP * 0.28 * size))
 	_scatter(parent, _cone(0.03, 0.05, 0.26, 6), _material(Color(0.7, 0.65, 0.8)), stems)
@@ -428,9 +432,101 @@ func confine(where: Vector3) -> Vector3:
 	return best
 
 
-func _collider(parent: Node3D, shape: Shape3D, where: Vector3, degrees := Vector3.ZERO) -> void:
+## Where somebody stays who goes there. The lair lets you walk on, and has you fetched.
+func keep(where: Vector3) -> Vector3:
+	return confine(where)
+
+
+## Nobody walks through the edge: something stands there. Who leaps over it is thrown back, by something you can see.
+func threw_back(who: Player, out: Vector3) -> bool:
+	if thrower == Color.TRANSPARENT or out.length() < 0.02 or not _throws(who, out.normalized()):
+		return false
+	var way := out.normalized()
+	who.push(-way * 11.0 - who.velocity * Vector3(1, 0, 1) + Vector3.UP * 3.0)
+	var foot := who.global_position * Vector3(1, 0, 1) + way * 0.9
+	var tall := maxf(3.4, who.global_position.y + 2.6)
+	for i in 5:
+		var lash := Node3D.new()  # stands on the ground, or it would grow both ways
+		lash.position = foot + way.cross(Vector3.UP) * (i - 2) * 0.42
+		add_child(lash)
+		_add(lash, _cone(0.0, 0.24, tall, 5), _material(thrower, 0.25), Vector3.UP * tall / 2.0)
+		lash.basis = Basis(way.cross(Vector3.UP).normalized(), 0.3 + 0.1 * (i % 2)) * Basis(way, (i - 2) * 0.16)
+		var whole := lash.basis
+		lash.basis = whole.scaled_local(Vector3(1, 0.05, 1))
+		var move := lash.create_tween()
+		move.tween_property(lash, "basis", whole, 0.09 + 0.02 * i).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		move.tween_interval(0.25)
+		move.tween_property(lash, "basis", whole.scaled_local(Vector3(0.4, 0.03, 0.4)), 0.35)
+		move.tween_callback(lash.queue_free)
+	Effects.sparks(self, who.chest_position() + way * 0.5, thrower * 1.6, thrower, 14)
+	who.game.sounds.play_at("snap", who.global_position)
+	return true
+
+
+## Not when you simply stand against a wall.
+func _throws(who: Player, way: Vector3) -> bool:
+	if who.is_on_floor() and who.global_position.y < 0.5:
+		return false
+	var from := who.global_position + Vector3.UP * 0.4
+	return who._ray(from, from + way * 1.5, 1 | Player.EDGES).is_empty()
+
+
+## A row of bushes too thick to push through, from here to there.
+func _hedge_row(root: Node3D, from: Vector3, to: Vector3, seed_: int) -> void:
+	var luck := RandomNumberGenerator.new()
+	luck.seed = seed_
+	var line := to - from
+	var bushes: Array[Transform3D] = []
+	var count := int(line.length() / 0.8)
+	for i in count:
+		var size := luck.randf_range(1.5, 2.5)
+		var where := from + line * (i + 0.5) / count + Vector3(luck.randf_range(-0.4, 0.4), size * 0.3, luck.randf_range(-0.4, 0.4))
+		bushes.append(Transform3D(Basis.from_euler(Vector3(luck.randf(), luck.randf() * TAU, 0)).scaled_local(Vector3(size, size * 0.85, size)), where))
+	_scatter(root, _blob(), _material(Color(0.07, 0.13, 0.12)), bushes)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(maxf(0.9, absf(line.x)), 2.4, maxf(0.9, absf(line.z)))
+	_collider(root, shape, from + line / 2.0 + Vector3.UP * 1.2, Vector3.ZERO, Player.EDGES)
+
+
+## What makes the edge solid, for mages only: shots, pests and your camera pass.
+func _edge(root: Node3D, high: float) -> void:
+	var parts := 48
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(TAU * (radius + 0.8) / parts + 0.1, high, 0.8)
+	for i in parts:
+		var angle := TAU * i / parts
+		_collider(root, shape, _on_circle(angle, radius + 0.75) + Vector3.UP * high / 2.0, Vector3(0, rad_to_deg(angle), 0), Player.EDGES)
+
+
+## Thorns behind the ring of mushrooms, higher than you can jump.
+func _brambles(root: Node3D) -> void:
+	var before := _rng.state
+	var bushes: Array[Transform3D] = []
+	var arms: Array[Transform3D] = []
+	var thorns: Array[Transform3D] = []
+	for i in 120:
+		var angle := TAU * i / 120.0
+		var size := _rng.randf_range(1.2, 1.75)
+		bushes.append(Transform3D(Basis.from_euler(Vector3(_rng.randf(), _rng.randf() * TAU, 0)).scaled_local(Vector3(size, size * 0.85, size)), _on_circle(angle, radius + 1.0 + _rng.randf_range(-0.1, 0.4)) + Vector3.UP * size * 0.32))
+	for i in 150:
+		var angle := TAU * i / 150.0
+		var lean := Basis.from_euler(Vector3(_rng.randf_range(-0.7, 0.3), angle + _rng.randf_range(-0.4, 0.4), _rng.randf_range(-0.9, 0.9)))
+		var tall := _rng.randf_range(1.2, 2.3)
+		var foot := _on_circle(angle, radius + _rng.randf_range(0.6, 1.2))
+		arms.append(Transform3D(lean.scaled_local(Vector3(1, tall, 1)), foot + lean.y * tall / 2.0))
+		for k in 4:
+			var out := lean * Basis.from_euler(Vector3(0, k * 2.1, 0)) * Basis.from_euler(Vector3(1.2, 0, 0))
+			thorns.append(Transform3D(out, foot + lean.y * tall * (0.3 + 0.18 * k) + out.y * 0.1))
+	_scatter(root, _blob(), _material(Color(0.13, 0.1, 0.22)), bushes)
+	_scatter(root, _cone(0.02, 0.075, 1.0, 5), _material(Color(0.3, 0.17, 0.33)), arms)
+	_scatter(root, _cone(0.0, 0.045, 0.24, 4), _material(Color(0.6, 0.42, 0.62)), thorns)
+	_rng.state = before
+
+
+func _collider(parent: Node3D, shape: Shape3D, where: Vector3, degrees := Vector3.ZERO, layer := 1) -> void:
 	var body := StaticBody3D.new()
 	body.collision_mask = 0
+	body.collision_layer = layer
 	body.position = where
 	body.rotation_degrees = degrees
 	var node := CollisionShape3D.new()

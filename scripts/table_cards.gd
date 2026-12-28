@@ -1,20 +1,24 @@
 class_name TableCards
 extends GameTable
-## Blackjack against a mole, who has to hold his cards right up to his nose. Tap the table for a coin or a card; wave
-## your wand to stop. Up to four of you against the house, all at the same time.
+## Blackjack against a mole, who has to hold his cards right up to his nose. Tap the table for coins, wave your wand and
+## he deals; then a tap is a card and a wave is enough. The slate always says what the two do now. Up to four of you
+## against the house, all at the same time.
 
 const BET := 5
 const MOST := 20
 const SPOTS: Array[float] = [0.22, -0.42, 0.86, -1.06]  # which way from the table each of you stands
 const TOP := 0.985
-const DEAL_AFTER := 4.0
+const DEAL_AFTER := 10.0  # when somebody is ready and the others are not
+const FORGOTTEN := 60.0
+const CARD := 0.38  # between two cards when he deals
+const CALM := 0.45  # what you meant for the last thing does not count for the next
 const THINK := 30.0
 const RED := Color(0.75, 0.16, 0.18)
 const INK := Color(0.12, 0.1, 0.2)
 
 var dealer := MoleLook.new()
 
-## What everyone sees: phase, hands (who -> {seat, bet, cards, done, out}), house (his cards, -1 is face down).
+## What everyone sees: phase, hands (who -> {seat, bet, ready, cards, done}), house (his cards, -1 is face down).
 var shown := {"phase": "idle", "hands": {}, "house": []}
 
 var _deck: Array[int] = []  # host only, as is the rest
@@ -23,6 +27,11 @@ var _wait := 0.0
 var _laid := Node3D.new()
 var _drawn := {}  # which cards lie there already, so that only new ones slide in
 var _staked := 0  # yours, until it is settled
+var _to_deal := []  # who still gets a card, in turn; 0 is the house
+var _piles := {}  # who -> their coins
+var _words: Label3D
+var _sum: Label3D  # your own
+var _since := 0  # when a tap began to mean something else
 
 
 func _ready() -> void:
@@ -39,7 +48,8 @@ func _ready() -> void:
 	add_child(pack)
 	for i in 5:
 		part(pack, box(), paint(Color(0.42, 0.12, 0.2) if i == 4 else Color(0.85, 0.8, 0.68)), Vector3(0, 0.012 + 0.02 * i, 0), Vector3(0, i * 2.0, 0), Vector3(0.22, 0.02, 0.3))
-	slate(Vector3(-0.98, TOP, -0.72), 0.3, "tap: card\nwave: stop")
+	_words = slate(Vector3(-0.98, TOP, -0.72), 0.3, "tap\nwave")
+	_write()
 
 
 func _exit_tree() -> void:
@@ -112,7 +122,11 @@ func _hand() -> Dictionary:
 
 func tap() -> void:
 	var mine := _hand()
-	if shown.phase in ["idle", "bets"]:
+	if Time.get_ticks_msec() - _since < CALM * 1000.0:
+		return
+	if shown.phase in ["idle", "bets"] or shown.phase == "done" and _staked == 0:
+		if shown.phase == "done":
+			mine = {}
 		if (mine.get("bet", 0) as int) + BET <= MOST and _staked + BET <= MOST:
 			if stake(BET):
 				_staked += BET
@@ -124,7 +138,10 @@ func tap() -> void:
 
 
 func wave() -> void:
-	if shown.phase == "play" and not _hand().is_empty():
+	if shown.phase == "bets" and not _hand().is_empty() and not _hand().ready:
+		game.sounds.play("throw", -12.0)
+		ask("ready")
+	elif shown.phase == "play" and not _hand().is_empty() and not _hand().done:
 		game.sounds.play("throw", -12.0)
 		ask("stop")
 
@@ -138,6 +155,9 @@ func asked(who: int, what: String, data: Variant) -> void:
 			tell("show", shown, who)
 		"bet":
 			var seat: int = data if data is int else 0
+			if shown.phase == "done":  # on with the next one
+				shown = {"phase": "idle", "hands": {}, "house": []}
+				hands = shown.hands
 			for other: int in hands:
 				if other != who and hands[other].seat == seat:
 					seat = -1
@@ -145,11 +165,16 @@ func asked(who: int, what: String, data: Variant) -> void:
 				tell("pay", {"coins": BET, "back": true}, who)
 				return
 			if not hands.has(who):
-				hands[who] = {"seat": seat, "bet": 0, "cards": [], "done": false}
+				hands[who] = {"seat": seat, "bet": 0, "ready": false, "cards": [], "done": false}
 			hands[who].bet += BET
 			shown.phase = "bets"
-			_wait = DEAL_AFTER
+			_wait = minf(_wait, DEAL_AFTER) if hands.values().any(func(h: Dictionary) -> bool: return h.ready) else FORGOTTEN
 			tell("show", shown)
+		"ready":
+			if shown.phase == "bets" and hands.has(who):
+				hands[who].ready = true
+				_wait = 0.0 if hands.values().all(func(h: Dictionary) -> bool: return h.ready) else minf(_wait, DEAL_AFTER)
+				tell("show", shown)
 		"card":
 			if shown.phase == "play" and hands.has(who) and not hands[who].done:
 				hands[who].cards.append(_deck.pop_back())
@@ -186,9 +211,22 @@ func _physics_process(delta: float) -> void:
 			_deck.assign(range(52))
 			_deck.shuffle()
 			_house = [_deck.pop_back(), _deck.pop_back()]
-			shown.house = [_house[0], -1]
+			shown.phase = "deal"
+			_to_deal = shown.hands.keys() + [0] + shown.hands.keys() + [0]
+			tell("show", shown)
+		"deal":  # one by one: everybody, himself, and round again
+			while not _to_deal.is_empty() and _to_deal[0] != 0 and not shown.hands.has(_to_deal[0]):
+				_to_deal.pop_front()
+			if not _to_deal.is_empty():
+				var to: int = _to_deal.pop_front()
+				if to == 0:
+					shown.house.append(-1 if (shown.house as Array).size() == 1 else _house[0])
+				else:
+					shown.hands[to].cards.append(_deck.pop_back())
+				_wait = CARD
+				tell("show", shown)
+				return
 			for hand: Dictionary in shown.hands.values():
-				hand.cards = [_deck.pop_back(), _deck.pop_back()]
 				hand.done = points(hand.cards) == 21
 			shown.phase = "play"
 			_wait = THINK
@@ -207,7 +245,7 @@ func _physics_process(delta: float) -> void:
 				shown.house = _house.duplicate()
 			else:
 				shown.phase = "done"
-				_wait = 4.5
+				_wait = 8.0
 				for who: int in shown.hands:
 					tell("pay", {"coins": worth(shown.hands[who].cards, _house, shown.hands[who].bet)}, who)
 			tell("show", shown)
@@ -228,8 +266,12 @@ func happen(what: String, data: Variant) -> void:
 			var before := _seen  # on the host "shown" has changed already
 			shown = data
 			_seen = shown.phase
+			if _seen != before and _seen in ["play", "done"]:
+				_since = Time.get_ticks_msec()
 			_lay()
+			_write()
 			if shown.phase == "done" and before != "done":
+				_settle()
 				var his := points(shown.house)
 				var lost: bool = shown.hands.values().any(func(h: Dictionary) -> bool: return worth(h.cards, shown.house, h.bet) > h.bet)
 				dealer.grumble() if lost else dealer.chuckle()
@@ -247,12 +289,16 @@ func happen(what: String, data: Variant) -> void:
 func _lay() -> void:
 	for old in _laid.get_children():
 		old.free()
+	_piles.clear()
+	_sum = null
 	var there := {}
 	for i in (shown.house as Array).size():
 		var key := "h%d.%d" % [i, shown.house[i]]
 		there[key] = true
 		_card(shown.house[i], Vector3(-0.32 + i * 0.29, TOP, -0.62), 0.0, i, not _drawn.has(key))
 	dealer.hold(shown.phase in ["play", "house"])
+	if not (shown.house as Array).is_empty():
+		_chalk_sum(shown.house, Vector3(-0.32, TOP + 0.01, -0.33), 0.0)
 	for who: int in shown.hands:
 		var hand: Dictionary = shown.hands[who]
 		var angle: float = SPOTS[hand.seat]
@@ -262,15 +308,75 @@ func _lay() -> void:
 			var key := "%d.%d" % [who, hand.cards[i]]
 			there[key] = true
 			_card(hand.cards[i], out * 0.78 + side * (-0.32 + i * 0.17) + Vector3.UP * (TOP + 0.004 * i) + out * 0.05 * (i % 2), angle, i, not _drawn.has(key))
-		coins(_laid, out * 0.92 + side * 0.42 + Vector3.UP * TOP, hand.bet)
-		if who == multiplayer.get_unique_id() and not (hand.cards as Array).is_empty():
-			var sum := WoodenTag.chalk(0.016)
-			sum.text = str(points(hand.cards))
-			sum.position = out * 0.82 - side * 0.56 + Vector3.UP * (TOP + 0.01)
-			sum.rotation = Vector3(-PI / 2.0, angle, 0)
-			sum.modulate = Color(0.95, 0.35, 0.3) if points(hand.cards) > 21 else Color(1.0, 0.85, 0.4) if points(hand.cards) == 21 else Color(0.85, 0.9, 0.8)
-			_laid.add_child(sum)
+		var pile := Node3D.new()
+		pile.position = out * 0.92 + side * 0.42 + Vector3.UP * TOP
+		_laid.add_child(pile)
+		coins(pile, Vector3.ZERO, hand.bet)
+		_piles[who] = pile
+		if not (hand.cards as Array).is_empty():
+			var sum := _chalk_sum(hand.cards, out * 0.82 - side * 0.56 + Vector3.UP * (TOP + 0.01), angle)
+			if who == multiplayer.get_unique_id():
+				_sum = sum
 	_drawn = there
+
+
+func _chalk_sum(cards: Array, where: Vector3, angle: float) -> Label3D:
+	var much := points(cards)
+	var sum := WoodenTag.chalk(0.018)
+	sum.text = str(much)
+	sum.position = where
+	sum.rotation = Vector3(-PI / 2.0, angle, 0)
+	sum.modulate = Color(0.95, 0.35, 0.3) if much > 21 else Color(1.0, 0.85, 0.4) if much == 21 else Color(0.85, 0.9, 0.8)
+	_laid.add_child(sum)
+	return sum
+
+
+## What you can do, or how it ended.
+func _write() -> void:
+	var mine := _hand()
+	var words := "tap: bet %d" % BET
+	match shown.phase:
+		"bets":
+			if not mine.is_empty():
+				words = "wait for\nthe others" if mine.ready else "wave: deal" if mine.bet >= MOST else "tap: more\nwave: deal"
+		"deal": words = "..."
+		"play":
+			if mine.is_empty() or mine.done:
+				words = "too many!" if not mine.is_empty() and points(mine.cards) > 21 else "wait for\nthe others"
+			else:
+				words = "tap: card\nwave: stop"
+		"house": words = "too many!" if not mine.is_empty() and points(mine.cards) > 21 else "his turn"
+		"done":
+			if not mine.is_empty():
+				var back := worth(mine.cards, shown.house, mine.bet)
+				words = "you win %d" % (back - mine.bet) if back > mine.bet else "a draw" if back == mine.bet else "he wins"
+				words += "\ntap: again"
+	_words.text = words
+	_words.modulate = Color(1.0, 0.85, 0.4) if words.begins_with("you win") else Color(0.92, 0.9, 0.82)
+
+
+## The coins go where they belong: his come over to yours, or yours go to him.
+func _settle() -> void:
+	for who: int in shown.hands:
+		var hand: Dictionary = shown.hands[who]
+		var back := worth(hand.cards, shown.house, hand.bet)
+		var pile: Node3D = _piles[who]
+		var his := Vector3(0.55, TOP, -0.95)
+		if back < hand.bet:
+			pile.create_tween().set_trans(Tween.TRANS_QUAD).tween_property(pile, "position", his, 0.7).set_delay(0.5)
+		elif back > hand.bet:
+			var won := Node3D.new()
+			won.position = his
+			_laid.add_child(won)
+			coins(won, Vector3.ZERO, back - hand.bet)
+			var to := pile.position + Vector3(sin(SPOTS[hand.seat]), 0, cos(SPOTS[hand.seat])) * 0.16
+			won.create_tween().set_trans(Tween.TRANS_QUAD).tween_property(won, "position", to, 0.7).set_delay(0.5)
+
+
+## While it is up to you, your number breathes.
+func _process(_delta: float) -> void:
+	if is_instance_valid(_sum) and shown.phase == "play" and not _hand().is_empty() and not _hand().done:
+		_sum.scale = Vector3.ONE * (1.15 + 0.15 * sin(Time.get_ticks_msec() / 220.0))
 
 
 ## Rank 1 to 13, and four suits: moons, stars, leaves and flames.

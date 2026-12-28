@@ -123,12 +123,13 @@ static func _picture(which: int, q: Vector2) -> int:
 				if q.y > low and q.y < low + 0.5 and absf(q.x) < (low + 0.5 - q.y) * (1.05 - tier * 0.15):
 					return 2
 			return 3 if absf(q.x) < 0.08 and q.y < -0.4 or q.y < -0.66 else 0
-		2:  # High Moon: a cactus before the sun
-			var arm := absf(q.y + 0.1) < 0.08 and q.x > -0.42 and q.x < 0.0 or absf(q.x + 0.38) < 0.08 and q.y > -0.18 and q.y < 0.22
-			var other := absf(q.y - 0.08) < 0.08 and q.x < 0.42 and q.x > 0.0 or absf(q.x - 0.38) < 0.08 and q.y > 0.0 and q.y < 0.4
-			if absf(q.x) < 0.12 and q.y < 0.58 or arm or other or q.y < -0.6:
-				return 3
-			return 1 if q.length() < 0.62 else 0
+		2:  # High Moon: a cowboy hat. Never a dark shape on a pale disc here: with the red round it, that looks like a flag nobody wants
+			var brim := -0.24 + 0.55 * q.x * q.x
+			if absf(q.x) < 0.7 and absf(q.y - brim) < 0.11 - 0.05 * absf(q.x):
+				return 1
+			if q.y > brim and q.y < 0.42 - 0.9 * maxf(0.0, 0.16 - absf(q.x)) and absf(q.x) < 0.36 - 0.18 * q.y:
+				return 2 if q.y < brim + 0.24 else 1
+			return 0
 		3:  # Rimehold: a snowflake
 			var turn := fposmod(atan2(q.x, q.y), TAU / 6.0)
 			turn = minf(turn, TAU / 6.0 - turn)

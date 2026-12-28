@@ -81,7 +81,7 @@ func _initialize() -> void:
 				if k % 6 == 5:
 					await physics_frame
 			var end := me.global_position
-			if not _allowed(end):
+			if not (_allowed(end) or game.arena.strayed(end) or end.distance_to(game.arena.confine(end)) <= 2.0) or end.y < -0.5:  # the owl knows, and there is ground
 				escaped += "%s from %s; " % [end.snapped(Vector3.ONE * 0.1), from]
 			me.jump_to(from + Vector3.UP * 0.05)
 			me.rotation.y = TAU * i / 8.0
@@ -91,7 +91,7 @@ func _initialize() -> void:
 				var spot := me.blink_target(40.0)
 				if not _allowed(spot):
 					escaped += "teleport to %s from %s; " % [spot.snapped(Vector3.ONE * 0.1), from]
-	_check("no jump, shove or teleport gets you out %s" % escaped, escaped == "")
+	_check("no jump or shove loses you, no teleport gets you out %s" % escaped, escaped == "")
 	me.pivot.rotation.x = 0.0
 
 	# The world is there wherever you stand and whichever way you look

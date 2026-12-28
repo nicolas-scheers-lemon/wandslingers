@@ -84,6 +84,7 @@ static func hatch(game_: Game, id: int, what: String, luck: int) -> Pest:
 
 
 func _ready() -> void:
+	add_to_group("pests")
 	_last_position = global_position
 
 

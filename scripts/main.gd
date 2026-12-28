@@ -4,6 +4,7 @@ extends Node3D
 
 const BOT_ID := 2
 const MOST_MAGES := 4
+const ANSWER := 6.0  # how long a friend may take to say which version they have
 const PATIENCE := 20.0  # seconds, for a friend on Steam to answer
 const WINS_NEEDED := 2
 const MANA_REGEN := 12.0
@@ -57,6 +58,7 @@ var profile := Profile.new()
 
 var _arena_shown := LAIR
 var _settled := {}  # guests who have built the same place
+var _same := {}  # who is at the door -> whether they have the same version of the game
 var _at_door: Array[int] = []  # server only: friends who came during a duel, waiting till you are home
 var _stepped_in := {}  # server only: who stands in which portal
 var _loadouts := {}  # server only: peer id -> the wands they brought
@@ -125,7 +127,7 @@ func _ready() -> void:
 	multiplayer.peer_disconnected.connect(_guest_gone, CONNECT_DEFERRED)
 	# A friend is only let in once you are home. Until then they hear nothing, so a duel cannot confuse them.
 	var api := multiplayer as SceneMultiplayer
-	api.auth_callback = func(_id: int, _data: PackedByteArray) -> void: pass
+	api.auth_callback = _compare
 	api.auth_timeout = 0.0
 	api.peer_authenticating.connect(_knock)
 	api.peer_authentication_failed.connect(_gave_up, CONNECT_DEFERRED)
@@ -151,6 +153,9 @@ func _ready() -> void:
 		elif arg.begins_with("--climb"):
 			climb.begin_at(arg.trim_prefix("--climb").trim_prefix("="))
 			_server_start_night(CLIMB)
+		elif arg == "--first-time":  # as somebody who just got the game; your own things stay as they are
+			profile = Profile.new("", false)
+			enter_lair()
 		elif arg.begins_with("--visit="):
 			keeper.drop_at(arg.trim_prefix("--visit="))
 		elif arg == "--host":
@@ -356,6 +361,7 @@ func visit(friend: int) -> void:
 
 
 func _travel(peer: MultiplayerPeer) -> void:
+	_same.clear()
 	_session += 1
 	_clear_world()
 	in_lair = false
@@ -366,7 +372,7 @@ func _travel(peer: MultiplayerPeer) -> void:
 	hud.show_waiting()
 
 
-## Both ends have to open the door. The host waits while a duel with friends is going on.
+## First both say which version of the game they have; see _compare.
 func _knock(id: int) -> void:
 	var api := multiplayer as SceneMultiplayer
 	if multiplayer.is_server() and not multiplayer.multiplayer_peer is ENetMultiplayerPeer:  # that one counts for itself
@@ -375,6 +381,23 @@ func _knock(id: int) -> void:
 		if api.get_peers().size() + others.size() >= MOST_MAGES - 1 or not steam.knows(multiplayer.multiplayer_peer, id):
 			api.disconnect_peer.call_deferred(id)
 			return
+	api.send_auth(id, Edition.mine().to_utf8_buffer())
+	var peer := multiplayer.multiplayer_peer
+	await get_tree().create_timer(ANSWER).timeout  # versions from before this check never say anything
+	if multiplayer.multiplayer_peer == peer and id in api.get_authenticating_peers() and not _same.has(id):
+		_differ(id, "")
+
+
+## Both ends have to open the door. The host waits while a duel with friends is going on.
+func _compare(id: int, data: PackedByteArray) -> void:
+	var api := multiplayer as SceneMultiplayer
+	if _same.has(id) or not id in api.get_authenticating_peers():
+		return
+	var theirs := data.get_string_from_utf8()
+	if not Edition.same(theirs):
+		_differ.call_deferred(id, theirs)
+		return
+	_same[id] = true
 	if multiplayer.is_server() and together() and not in_lair:
 		_at_door.append(id)
 		hud.show_letter("Another friend waits at your door.")
@@ -382,8 +405,21 @@ func _knock(id: int) -> void:
 		api.complete_auth(id)
 
 
+func _differ(id: int, theirs: String) -> void:
+	_same[id] = false  # said once is enough
+	if id == 1:
+		part(Edition.news(theirs))
+		return
+	hud.show_letter(Edition.news(theirs))
+	var peer := multiplayer.multiplayer_peer
+	await get_tree().create_timer(2.0).timeout  # they hear it themselves and leave; older ones do not
+	if multiplayer.multiplayer_peer == peer and id in (multiplayer as SceneMultiplayer).get_authenticating_peers():
+		(multiplayer as SceneMultiplayer).disconnect_peer(id)
+
+
 func _gave_up(id: int) -> void:
 	_at_door.erase(id)
+	_same.erase(id)
 	if id == 1:  # the host left before opening the door
 		part("Your friend is gone.")
 
@@ -469,6 +505,7 @@ func _greet(guest: int) -> void:
 
 ## A friend's connection is gone. Your fire keeps burning, so they can come back.
 func _guest_gone(id: int) -> void:
+	_same.erase(id)
 	if id != 1 and company.has(id) and is_hosting():  # 1 is the host; a guest hears about that separately
 		_goodbye.rpc(id)
 
@@ -744,6 +781,7 @@ func _make_nav() -> void:
 	_nav_ready = _arena_shown
 	var mesh := NavigationMesh.new()
 	mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	mesh.geometry_collision_mask = 1  # the edges stand where nobody walks
 	mesh.agent_radius = 0.5
 	mesh.agent_height = 1.75
 	mesh.agent_max_climb = 0.25

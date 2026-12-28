@@ -115,6 +115,7 @@ func _go(id: String) -> void:
 	for stand: OutfitStand in game.arena.wardrobe:
 		if stand.id == id:
 			me.jump_to(stand.global_position + stand.global_basis.z * 0.9)
+			me.rotation.y = stand.global_rotation.y  # and looks at it
 	await create_timer(0.2).timeout
 
 

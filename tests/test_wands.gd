@@ -87,6 +87,31 @@ func _initialize() -> void:
 	_check("a fireball melts the ice wall", game._zones.is_empty())
 	me.health = 100.0
 
+	# The wall itself hurts: when it comes up under you, and when you touch it
+	bot.global_position = me.global_position - me.basis.z * 2.6
+	bot.slow_time = 0.0
+	bot.health = 100.0
+	await physics_frame
+	await _cast(me, "ice_wall")
+	await create_timer(0.35).timeout
+	var struck := 100.0 - bot.health
+	var most: float = Spells.DATA.ice_wall.damage * 1.5
+	_check("the ice comes up under a rival, once (%.1f), and chills" % struck, struck > 8.0 and struck <= most and bot.slow_time > 0.5)
+	bot.global_position = me.global_position - me.basis.z * 3.4
+	bot.health = 100.0
+	await create_timer(1.1).timeout
+	_check("touching the wall hurts (%.1f)" % (100.0 - bot.health), bot.health < 97.0 and bot.health > 80.0)
+	bot.global_position = me.global_position - me.basis.z * 5.0
+	bot.health = 100.0
+	me.global_position -= me.basis.z * 1.8  # your own does not bite
+	await create_timer(0.8).timeout
+	_check("not from a step away, and never its maker", bot.health == 100.0 and me.health == 100.0)
+	me.global_position = Vector3(0, 0, 8)
+	bot.global_position = Vector3(0, 0, -8)
+	for id: int in game._zones.keys():
+		game.server_remove_zone(id)
+	bot.slow_time = 0.0
+
 	# Skate
 	me.slow_time = 2.0
 	await _cast(me, "skate")

@@ -47,6 +47,8 @@ func _build(root: Node3D) -> void:
 	_horizon(root)
 	_town(root)
 	_fence(root)
+	_edge(root, 1.35)
+	thrower = Color(0.2, 0.42, 0.2)  # cactus
 	_star(root)
 	_saloon(root)
 	_office(root)

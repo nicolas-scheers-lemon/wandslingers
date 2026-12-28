@@ -2,11 +2,14 @@ class_name Player
 extends CharacterBody3D
 ## One mage. The owning machine moves it; the server owns health, mana and hits (see main.gd).
 
+signal drew(spell: String)  # you drew something; "" if it was no spell
+
 const SPEED := 6.5
 const JUMP := 6.5
 ## Timers the server counts down and copies to everyone.
 const TIMERS: Array[String] = ["slow_time", "haste_time", "armor_time", "rune_time", "whirl_time", "cloak_time", "small_time", "briar_time", "root_time", "hot_time", "blaze_time"]
 const GRAVITY := 16.0
+const EDGES := 4  # the collision layer of what only stops mages
 const EYES := Vector3(0, 1.7, 0)  # where the camera turns
 const HEAD := Vector3(0, 1.55, 0)
 const LOOK_UP := 1.15  # how far you can look up, in radians: enough to see the top of a tower from its foot
@@ -323,7 +326,7 @@ func _physics_process(delta: float) -> void:
 	if _pass_through > 0:
 		_pass_through -= 1
 		if _pass_through == 0:
-			collision_mask = 3
+			collision_mask = 3 | EDGES
 	if is_bot and multiplayer.is_server():
 		_bot_think(delta)
 		for id: int in game.listeners():
@@ -515,12 +518,13 @@ func jump_to(where: Vector3) -> void:
 ## The physics engine needs a moment to notice a jump. Until then the mage who just left this spot
 ## still seems to be here, and bumping into them throws you across the arena.
 func _pass_mages() -> void:
-	collision_mask = 1
+	collision_mask = 1 | EDGES
 	_pass_through = 4
 
 
 func _keep_in_arena() -> void:
-	var here := game.arena.confine(global_position)
+	var here := game.arena.confine(global_position) if is_bot else game.arena.keep(global_position)
+	game.arena.threw_back(self, (global_position - here) * Vector3(1, 0, 1))
 	global_position = Vector3(here.x, clampf(here.y, game.arena.floor_y, game.arena.ceiling), here.z)
 
 
@@ -583,11 +587,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.pressed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			use_item(aim_point())
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var motion: Vector2 = event.relative * game.sounds.mouse_speed()
 		if drawing:
-			stroke.append(stroke[stroke.size() - 1] + event.relative)
+			stroke.append(stroke[stroke.size() - 1] + motion)
 			game.hud.show_stroke(stroke)
 		else:
-			_look(event.relative)
+			_look(motion)
 
 
 func _look(motion: Vector2) -> void:
@@ -651,6 +656,7 @@ func finish_stroke() -> void:
 		_look(drawn[drawn.size() - 1] - drawn[0])
 		return
 	game.hud.show_result(drawn, result)
+	drew.emit(result.spell)
 	if result.spell == "":
 		return
 	if Spells.is_instant(result.spell):

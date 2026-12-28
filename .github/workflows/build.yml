@@ -47,6 +47,8 @@ jobs:
         run: |
           mkdir -p build/windows
           godot --headless --path . --import
+          godot --headless --path . -s tools/stamp.gd -- "$GITHUB_RUN_NUMBER"
+          grep 'config/stamp="[1-9]' project.godot
           godot --headless --path . --export-release Windows
           godot --headless --path . --export-release Mac
           cd build/windows && ls -l && test -s steam_api64.dll
