@@ -15,6 +15,8 @@ const KINDS := {
 	"oni": {"health": 190.0, "speed": 3.5, "wide": 0.8, "tall": 3.1, "coins": 15},
 	"cat": {"health": 190.0, "speed": 0.0, "wide": 1.05, "tall": 2.9, "coins": 15},
 	"fox": {"health": 280.0, "speed": 4.0, "wide": 0.7, "tall": 2.4, "coins": 30},
+	"daruma": {"health": 140.0, "speed": 2.2, "wide": 1.15, "tall": 2.45, "coins": 15},
+	"gasha": {"health": 400.0, "speed": 0.0, "wide": 4.6, "tall": 10.6, "coins": 30},
 	"boss": {"health": 240.0, "speed": 0.0, "wide": 0.55, "tall": 2.3, "coins": 25},
 }
 const POT_REACH := 1.95  # from the middle of the cauldron

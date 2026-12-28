@@ -25,6 +25,7 @@ var _start_boss := ""
 var _wakened := {}  # server only: leg -> what lived there has come out
 var _late := {}  # server only: leg -> when the last ones are fetched
 var _again := 0.0
+var _soak := 0.0  # seconds you have been in the bath
 var marks := FloorMarks.new()  # what the bosses draw on the floor
 var _rings: Array[Dictionary] = []  # server only: shocks running over the ground
 var _tumbled_at := {}
@@ -32,6 +33,9 @@ var _next_tick := 0.0
 var _next_mood := 0.0
 var _hit_until := 0.0
 var _toss := 0.0
+var _floats := false
+var _wet := false  # in the pool under a hot wind
+var shut := 0.0  # how long your umbrella stays folded
 
 
 func _ready() -> void:
@@ -48,15 +52,16 @@ func place() -> MonkeyRoad:
 	return game.arena as MonkeyRoad
 
 
-## --climb=2 begins at the second stage, --climb=oni (or cat, or fox) right in front of that boss.
+## --climb=2 begins at the second stage, --climb=oni (or any boss) right in front of that boss, --climb=torii
+## (or any other of MonkeyRoute.HURDLES) in front of that hurdle.
 func begin_at(what: String) -> void:
-	_start_boss = what if what in ["oni", "cat", "fox"] else ""
+	_start_boss = what if what in Yokai.BOSSES_ + MonkeyRoute.HURDLES else ""
 	_start_leg = (clampi(int(what), 1, MonkeyRoute.STAGES) - 1) * MonkeyRoute.LEGS
 
 
 ## The boss at the end of this leg.
 func boss_of(leg: int) -> String:
-	return "fox" if leg == road.legs.size() - 1 else "cat" if road.legs[leg].deck.neon else "oni"
+	return road.bosses.get(leg, "")
 
 
 # --- A new road ---
@@ -67,7 +72,7 @@ func server_lay() -> void:
 	if _start_boss != "":  # a road that has this one on it
 		for i in 60:
 			road = MonkeyRoute.make(seed_ + i)
-			var there := range(1, road.legs.size()).filter(func(l: int) -> bool: return road.legs[l].deck.kind == "boss" and boss_of(l) == _start_boss)
+			var there := range(1, road.legs.size()).filter(func(l: int) -> bool: return road.legs[l].pieces[0].kind == _start_boss or road.legs[l].deck.kind == "boss" and boss_of(l) == _start_boss)
 			if not there.is_empty():
 				seed_ += i
 				from = there[0] - 1
@@ -149,17 +154,34 @@ func _mind_your_step(delta: float) -> void:
 	if me == null:
 		return
 	_hit_until -= delta
+	if place().in_the_bath(me.global_position):
+		_soak += delta
+		if _soak > 3.0 and _soak - delta <= 3.0:
+			game.did("bath")
 	_toss -= delta
+	var lost := false  # down on a roof you cannot get up from
 	if me.is_on_floor():
 		var ground := me._ray_down(0.3, 0.7)
 		if ground:
+			lost = ground.collider.has_meta("lost")
 			if ground.collider.has_meta("safe"):
 				foothold = ground.collider.get_meta("safe")
 			elif ground.collider.has_meta("throws") and _toss <= 0.0 and not me.down:
 				_toss = 0.25
 				me.velocity.y = ground.collider.get_meta("throws")
 				_drummed.rpc(ground.collider.global_position)
-	if me.global_position.y < foothold.y - DEEP and not me.down:
+			me.ride = ground.collider.get_meta("ride", -1)
+			if ground.collider.has_meta("pool"):
+				if not _wet and me.global_position.y < ground.collider.global_position.y - 0.1:
+					_wet = true
+					_splashed.rpc(Vector3(me.global_position.x, ground.collider.global_position.y, me.global_position.z))
+			else:
+				_wet = false
+	elif _wet and place().lifts(me.global_position, clock):
+		_wet = false
+	me.carry = place().ride_speed(me.ride, clock) if me.ride >= 0 else Vector3.ZERO
+	_float_along(me, delta)
+	if (me.global_position.y < foothold.y - DEEP or lost) and not me.down:
 		var spot := foothold + Vector3.UP * 0.1
 		me.jump_to(spot)
 		_fell_off.rpc_id(1, spot)
@@ -168,7 +190,27 @@ func _mind_your_step(delta: float) -> void:
 		if force != Vector3.ZERO:
 			_hit_until = 0.7
 			me.push(force)
+			if _floats:
+				shut = 0.5
 			_knocked.rpc(me.chest_position())
+
+
+## Hot air takes you up, and as long as you have not landed your umbrella brings you down gently.
+func _float_along(me: Player, delta: float) -> void:
+	if me.down:
+		return
+	shut = maxf(0.0, shut - delta)
+	if shut > 0.0:  # something flew into your umbrella
+		return
+	if place().lifts(me.global_position, clock):
+		if not _floats:
+			game.sounds.play_at("flap", me.chest_position(), -4.0)
+		_floats = true
+		me.velocity.y = move_toward(me.velocity.y, 6.5, 48.0 * delta)
+	elif me.is_on_floor() or not place().in_the_draught(me.global_position):
+		_floats = false
+	elif _floats:
+		me.velocity.y = move_toward(me.velocity.y, -MonkeyRoute.DRIFT, 40.0 * delta) if me.velocity.y < -MonkeyRoute.DRIFT else me.velocity.y
 
 
 @rpc("any_peer", "call_local", "unreliable")
@@ -177,6 +219,13 @@ func _drummed(where: Vector3) -> void:
 		game.sounds.play_at("taiko", where)
 		place().thump(where)
 		Effects.shockwave(game.effects, where + Vector3.UP * 0.1, Color(1.0, 0.75, 0.4), 1.6)
+
+
+@rpc("any_peer", "call_local", "unreliable")
+func _splashed(where: Vector3) -> void:
+	if on:
+		game.sounds.play_at("splash", where, -3.0)
+		Effects.burst(game.effects, where + Vector3.UP * 0.2, Color(0.7, 0.95, 1.0), 0.8)
 
 
 @rpc("any_peer", "call_local", "unreliable")
@@ -274,7 +323,8 @@ static func gang(stage: int, neon: bool, mages_: int) -> Array[String]:
 func _server_wake(deck: Dictionary) -> void:
 	var leg := front
 	if deck.kind == "boss":
-		_server_appear(boss_of(leg), MonkeyRoute.at(deck, deck.plats[0].at + Vector3(0, 0, -5.0)), leg)
+		var who := boss_of(leg)
+		_server_appear(who, MonkeyRoute.at(deck, deck.plats[0].at + (Gasha.STANDS if who == "gasha" else Vector3(0, 0, -5.0))), leg)
 		return
 	var gang_ := gang(road.legs[leg].stage, deck.neon, mages().size())
 	for i in gang_.size():
@@ -285,7 +335,7 @@ func _server_wake(deck: Dictionary) -> void:
 
 func _server_appear(kind: String, where: Vector3, leg: int, roam := 0.0) -> void:
 	_next_id += 1
-	var tough := 1.0 + 0.65 * (mages().size() - 1) if kind in ["oni", "cat", "fox"] else 1.0
+	var tough := 1.0 + 0.65 * (mages().size() - 1) if kind in Yokai.BOSSES_ else 1.0
 	_appear.rpc(_next_id, kind, where, randi() % 100000, tough, leg, roam if roam else road.legs[leg].deck.plats[0].size.x / 2.0 - 0.9)
 
 
@@ -385,10 +435,10 @@ func _appear(id: int, kind: String, where: Vector3, luck: int, tough: float, leg
 	if kind != "vendor":  # that one was there all along
 		SpellLooks.impact(game.effects, where + Vector3.UP, "cloak", 1.0)
 	match kind:
-		"oni", "cat", "fox":
+		"oni", "cat", "fox", "daruma", "gasha":
 			boss = p
 			Effects.shockwave(game.effects, where, Yokai.GLOW[kind], 7.0)
-			game.sounds.play_at({"oni": "oni", "cat": "meow", "fox": "yip"}[kind], where + Vector3.UP * 2.0, 5.0)
+			game.sounds.play_at({"oni": "oni", "cat": "meow", "fox": "yip", "daruma": "tumble", "gasha": "groan"}[kind], where + Vector3.UP * 2.0, 5.0)
 			game.sounds.play("gong", -4.0)
 		"umbrella": game.sounds.play_at("flap", where, -3.0)
 		"lantern": game.sounds.play_at("cackle", where, -8.0)
@@ -425,6 +475,41 @@ func _come_apart(p: Pest, heart: Vector3) -> void:
 			SpellLooks._crumble(game.effects, heart, 1.6)
 			game.sounds.play_at("boom", heart, 3.0)
 			boss = null
+			if p is Gasha:  # that takes a while to fall
+				p.look.reparent(game.effects)
+				(p.look as GashaLook).fall()
+				game.sounds.play_at("groan", heart, 6.0)
+				game.sounds.play_at("rattle", heart, 4.0)
+
+
+func server_struck_part(p: Gasha, part: int, left: float) -> void:
+	_struck_part.rpc(p.peer_id, part, left)
+
+
+@rpc("authority", "call_local", "reliable")
+func _struck_part(id: int, part: int, left: float) -> void:
+	var p := game.players.get(id) as Gasha
+	if p:
+		p.struck_part(part, left)
+
+
+## Teeth in the floor.
+@rpc("authority", "call_local", "reliable")
+func crunch(where: Vector3) -> void:
+	SpellLooks._crumble(game.effects, where + Vector3.UP * 0.4, 2.0)
+	game.sounds.play_at("boom", where, 3.0)
+	game.sounds.play_at("clunk", where, 3.0)
+
+
+func server_hand(p: Gasha, which: int, what: String, spot: Vector3, lasts: float) -> void:
+	_hand.rpc(p.peer_id, which, what, spot, lasts)
+
+
+@rpc("authority", "call_local", "reliable")
+func _hand(id: int, which: int, what: String, spot: Vector3, lasts: float) -> void:
+	var p := game.players.get(id) as Gasha
+	if p:
+		p.hand(which, what, spot, lasts)
 
 
 @rpc("authority", "call_local", "reliable")

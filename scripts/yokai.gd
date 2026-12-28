@@ -2,11 +2,12 @@ class_name Yokai
 extends Pest
 ## What lives on the Monkey Road. The server moves them, as it does the pests of the Night Shift; how they look is in
 ## yokai_look.gd. Umbrellas hop at you, lanterns spit fire from above, and some vending machines only pretend. An oni, a
-## lucky cat and a fox are the bosses. All of them can be shoved off the edge, except those three.
+## lucky cat and a fox are bosses; so are a daruma and a skeleton as big as a tower, which have files of their own. All
+## of them can be shoved off the edge, except the bosses.
 
 const GLOW := {"umbrella": Color(0.8, 0.3, 0.6), "lantern": Color(1.0, 0.55, 0.15), "vendor": Color(0.35, 0.8, 1.0),
-	"oni": Color(1.0, 0.25, 0.12), "cat": Color(1.0, 0.8, 0.3), "fox": Color(0.4, 0.65, 1.0)}
-const BOSSES_: Array[String] = ["oni", "cat", "fox"]
+	"oni": Color(1.0, 0.25, 0.12), "cat": Color(1.0, 0.8, 0.3), "fox": Color(0.4, 0.65, 1.0), "daruma": Color(1.0, 0.3, 0.12), "gasha": Color(0.45, 0.75, 1.0)}
+const BOSSES_: Array[String] = ["oni", "cat", "daruma", "fox", "gasha"]
 const HOP := {"up": 4.6, "wind": 0.5, "from": 3.6, "speed": 8.5, "damage": 9.0, "knock": 9.0, "rest": 1.2}
 const SPIT := {"every": 3.0, "wind": 0.8, "reach": 16.0, "high": 2.3}
 const VENDOR := {"wakes": 6.5, "wind": 0.8, "cans": 3, "between": 0.28, "rest": 2.0, "reach": 18.0}
@@ -41,7 +42,7 @@ var _wheel := {}
 
 
 static func appear(game_: Game, id: int, what: String, luck: int) -> Yokai:
-	var p := Yokai.new()
+	var p: Yokai = Daruma.new() if what == "daruma" else Gasha.new() if what == "gasha" else Yokai.new()
 	p.game = game_
 	p.kind = what
 	p.peer_id = id
@@ -52,7 +53,7 @@ static func appear(game_: Game, id: int, what: String, luck: int) -> Yokai:
 	p.full = data.health
 	p.health = p.full
 	p.collision_layer = 2
-	p.collision_mask = 1 if what not in ["lantern", "fox"] else 0
+	p.collision_mask = 1 if what not in ["lantern", "fox", "gasha"] else 0
 	var shape := CollisionShape3D.new()
 	var tube := CapsuleShape3D.new()
 	tube.radius = data.wide
@@ -60,7 +61,7 @@ static func appear(game_: Game, id: int, what: String, luck: int) -> Yokai:
 	shape.shape = tube
 	shape.position.y = tube.height / 2.0
 	p.add_child(shape)
-	p.look = YokaiLook.new(what, luck)
+	p.look = DarumaLook.new(what, luck) if what == "daruma" else GashaLook.new(what, luck) if what == "gasha" else YokaiLook.new(what, luck)
 	p.add_child(p.look)
 	p.state = "sleep" if what == "vendor" else "walk"
 	p.look.act(p.state)
@@ -190,6 +191,12 @@ func _think(delta: float) -> void:
 		"oni": _rampage(delta)
 		"cat": _be_lucky(delta)
 		"fox": _trick(delta)
+		_: _scheme(delta)
+
+
+## For those with a file of their own.
+func _scheme(_delta: float) -> void:
+	pass
 
 
 func _hop(delta: float) -> void:

@@ -590,6 +590,7 @@ func _spit(shop: Node3D, where: Vector3) -> void:
 	_add(meat, _cone(0.02, 0.02, 1.6, 5), _iron, Vector3(0, 0.75, 0))
 	_add(meat, _blob(), _material(Color(0.8, 0.15, 0.1)), Vector3(0, 1.4, 0), Vector3.ZERO, Vector3(0.2, 0.18, 0.2))
 	_spits.append(meat)
+	_carry_wear(meat)
 	var knife := Node3D.new()
 	knife.position = where + Vector3(0.58, 1.75, 0)
 	knife.rotation_degrees = Vector3(0, 0, 8)
@@ -730,3 +731,4 @@ func _viaduct(root: Node3D) -> void:
 				_add(_train, _cone(size, size, 2.73 + 0.01 * k, 10), _material(Color.from_hsv(_rng.randf(), 0.75, 0.55)), Vector3(0, _rng.randf_range(0.8, 1.15), z - 4.0 + i * 2.5 + k * 0.5), Vector3(0, 0, 90))
 	for x: float in [-0.8, 0.8]:
 		_add(_train, _blob(), _material(Color(1.0, 0.95, 0.8), 3.0), Vector3(x, 0.9, 16.95), Vector3.ZERO, Vector3(0.35, 0.35, 0.1))
+	_carry_wear(_train)

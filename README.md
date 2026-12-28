@@ -57,8 +57,18 @@ whirlwind sets it alight, and lightning leaps between chilled pests. To start ri
 
 **The Monkey Road:** climb a road in the sky, alone or with up to four, through the red gate between the well and the bench in the garden (stand by it together, then E). It is a different road every time and
 goes back and forth between old Japan and Shibuya. Beat what lives on a square and the next stretch comes up out of the mist. Falling costs a little health and puts you back. Hot springs full of snow monkeys heal you and
-are where you wake when all of you are down; whoever fell on the way gets up when a friend reaches one, or a boss is beaten. Three bosses, the last of them at the top. They draw on the floor: get off whatever fills up, and jump over what runs at you. To start right away: `-- --climb`,
-`-- --climb=2` or `=3` for a later stage, `-- --climb=oni` (or `cat`, `fox`) for a boss.
+are where you wake when all of you are down; whoever fell on the way gets up when a friend reaches one, or a boss is beaten. Three bosses, the last of them at the top. On the path of a thousand torii (there really are a thousand) the foxes send their fires down at you: hop over them, or step aside. Other stretches go over the roofs of a running train, up steam vents under a paper umbrella (they take turns, sway, or have crows and parcel drones in between, which fold your umbrella; if the steam stops you land in the hot spring below and wait for the next puff), up a pachinko machine while the balls come down, or up a waterfall on the backs of leaping carp. The bosses draw on the floor: get off whatever fills up, and jump over what runs at you. The daruma can only be hurt while it lies on its back, and gets up angrier each time. The skeleton at the top has two loose hands: break both, and only then can you hurt the skull, which tears itself off its neck and comes to bite. To start right away: `-- --climb`,
+`-- --climb=2` or `=3` for a later stage, `-- --climb=oni` (or `cat`, `daruma`, `fox`, `gasha`) for a boss, `-- --climb=torii` for the gates (or `steps`, `vanish`, `movers`, `ring`, `beam`, `drums`, `tower`, `scaffold`, `train`, `updraft`, `pachinko`, `koi`).
+
+**The tavern:** follow the crooked lanterns through the forest, or your ears. Blackjack against a mole (click for a coin or a card, wave your wand to stop), liar's dice against friends or the regulars
+(W/S and A/D choose how many and which, click says it, a wave says "liar"), chickens that know one spell each, and a snail race, where you can throw drinks from the bar. All for coins you earn in the game.
+The house has 100 coins a day to lose; the pile on the bar is what is left of it. Broke? There are always dishes to wash.
+
+**The observatory:** the crooked tower beside the garden. Each arena hangs in front of the telescope as a small world, and clicking on one points the duel portal there. The owl downstairs has one dare a day, for 25 coins. The big owl on the balcony flies you down.
+
+**The sea:** walk on past the forest, over the cliffs and down the ledges. Fish from the jetty (click to throw, click again when the float goes under), or take the rowing boat out to the rock, where something lives. Nobody dies there: you wash up on the beach.
+
+To go straight to any of these: `-- --visit=tavern` (or `cards`, `dice`, `pit`, `snails`, `sink`, `tower`, `loft`, `cliffs`, `beach`, `jetty`, `skerry`).
 
 **Talking:** press T and write in the air. The letters appear over your head as you type them, on every screen; to friends who cannot see you, the words come to them.
 
@@ -85,6 +95,11 @@ UDP port 7777 on the host's router. You both need the same version of the game, 
 | `scripts/player.gd`, `scripts/mage_model.gd` | Movement and drawing; the mage's body and animation |
 | `scripts/lair.gd`, `scripts/lair_keeper.gd`, `scripts/spellbook.gd` | The lair, what happens in it, and the book in the reading room |
 | `scripts/lair_grounds.gd`, `scripts/garden.gd` | The garden behind the house, and what grows, runs and purrs there |
+| `scripts/lair_tavern.gd`, `scripts/taproom.gd`, `scripts/table_*.gd`, `scripts/hen_*.gd`, `scripts/snail_*.gd`, `scripts/dish_sink.gd` | The tavern and everything you can bet on there |
+| `scripts/lair_tower.gd`, `scripts/observatory.gd`, `scripts/dares.gd` | The observatory: telescope, owls and the dare of the day |
+| `scripts/lair_cliffs.gd`, `scripts/seaside.gd`, `scripts/serpent_look.gd`, `scripts/fishing.gd` | The cliffs, the beach, and what lives in the sea |
+| `scripts/lair_place.gd`, `scripts/game_table.gd` | What all of those have in common: the host decides, everyone sees it |
+| `scripts/voyage.gd`, `shaders/odyssey.gdshaderinc` | The three seconds between worlds, and your face in them |
 | `scripts/trophies.gd` | What stands over the fire in the hall for each arena you have won in |
 | `scripts/animals.gd` | The animals a mage can be; the mirror at the tailor's changes yours |
 | `scripts/thrift.gd` | Leaves out what is too small or too far off to see, in every arena |

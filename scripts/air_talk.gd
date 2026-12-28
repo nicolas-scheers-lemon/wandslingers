@@ -16,7 +16,7 @@ var _all: Array[AirInk] = []
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("talk") and not writing and not game.hud.is_busy() and game.local_player() != null:
+	if event.is_action_pressed("talk") and not writing and (not game.hud.is_busy() or is_instance_valid(game.keeper.seat) and game.keeper.seat.seated) and game.local_player() != null:
 		get_viewport().set_input_as_handled()
 		game.local_player().cancel_stroke()
 		writing = true

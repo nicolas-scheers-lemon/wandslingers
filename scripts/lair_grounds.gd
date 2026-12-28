@@ -30,6 +30,7 @@ var _air: Environment
 var _indoor_air := {}
 var _outside := 0.0  # how much of the night you see: 0 indoors, 1 in the garden
 var _deep := 0.0  # and how far into the forest, where it is mistier
+var _wide := 0.0  # and how far out of it again, where you see the sea
 static var swing_start := 0  # friends share its rhythm, or they would stand beside it
 var _sky := Node3D.new()  # goes along with you, so you never reach the moon
 
@@ -48,10 +49,15 @@ func _grounds(root: Node3D, bricks: Material) -> void:
 	_crooked_tree(_outdoors)
 	_odds_and_ends(_outdoors)
 	_monkey_gate(_outdoors)
+	_tavern(_outdoors)
+	_tower(_outdoors, bricks)
+	_cliffs(_outdoors)
 
 
 ## The air changes as you step out: a blue night with a long view, instead of the murk indoors.
 static func is_outside(at: Vector3) -> bool:
+	if in_tavern(at) or in_hideout(at):
+		return false
 	return at.y > 6.0 or at.y > -0.6 and not _in_cave(at) and (at.z < -8.3 or at.x < -10.5 and at.z < 8.2)
 
 
@@ -84,16 +90,20 @@ func _breathe(delta: float) -> void:
 		_air = ($Environment as WorldEnvironment).environment
 		for what: String in ["background_color", "fog_light_color", "ambient_light_color", "ambient_light_energy", "fog_depth_begin", "fog_depth_end"]:
 			_indoor_air[what] = _air.get(what)
-	_sky.global_position = Vector3(at.x, 0, at.z)
-	var before := _outside + _deep
+	_sky.global_position = Vector3(at.x, maxf(0.0, at.y - 5.0), at.z)
+	var before := _outside + _deep + _wide
+	_wide = move_toward(_wide, 1.0 if out and at.z < -72.0 else 0.0, delta * 0.6)
 	_deep = move_toward(_deep, 1.0 if out and at.z < WOODS.end.y - 1.5 else 0.0, delta * 0.7)
 	_outside = move_toward(_outside, 1.0 if out else 0.0, delta * 1.6)
-	if _outside + _deep == before:
+	if _outside + _deep + _wide == before:
 		return
 	var night := {"background_color": NIGHT, "fog_light_color": Color(0.075, 0.11, 0.22).lerp(Color(0.06, 0.13, 0.19), _deep), "ambient_light_color": Color(0.45, 0.55, 0.95), "ambient_light_energy": 0.42, "fog_depth_begin": lerpf(9.0, 5.0, _deep), "fog_depth_end": lerpf(48.0, 33.0, _deep)}
+	if _wide > 0.0:  # a clear night over the water
+		for part: Array in [["fog_light_color", Color(0.055, 0.075, 0.17)], ["fog_depth_begin", 30.0], ["fog_depth_end", 190.0], ["ambient_light_energy", 0.5]]:
+			night[part[0]] = lerp(night[part[0]], part[1], _wide)
 	for what: String in night:
 		_air.set(what, lerp(_indoor_air[what], night[what], _outside))
-	_moonlight.light_energy = 0.75 * _outside
+	_moonlight.light_energy = (0.75 + 0.35 * _wide) * _outside
 
 
 # --- Land and sky ---
@@ -101,14 +111,14 @@ func _breathe(delta: float) -> void:
 func _land(root: Node3D) -> void:
 	var soil := _blocks(Color(0.13, 0.19, 0.15), Color(0.1, 0.15, 0.13), Vector2(1.7, 1.3))
 	# All round the house, so nobody can fall under it.
-	for piece: Rect2 in [Rect2(-95, -130, 190, 121.6), Rect2(-95, -8.4, 84.6, 110), Rect2(13.4, -8.4, 85, 110), Rect2(10.4, -8.4, 3.0, 16.5), Rect2(-12.6, 18.8, 26.0, 80)]:
+	for piece: Rect2 in [Rect2(-95, -67.2, 190, 58.8), Rect2(-95, -8.4, 84.6, 110), Rect2(13.4, -8.4, 85, 110), Rect2(10.4, -8.4, 3.0, 16.5), Rect2(-12.6, 18.8, 26.0, 80)]:
 		var centre := piece.get_center()
 		_solid_box(root, Vector3(piece.size.x, 0.4, piece.size.y), soil, Vector3(centre.x, -0.25, centre.y))
 	var bark := _material(Color(0.13, 0.1, 0.13))
 	var leaves := _material(Color(0.07, 0.13, 0.15))
 	for i in 12:  # some trees beside the garden; the forest behind it is in lair_forest.gd
 		_tree(root, Vector3(-24.5 - _rng.randf_range(0.0, 9.0), 0, -26.0 + i * 2.4), bark, leaves)
-	for hill: Array in [[Vector3(-70, -9, -100), 34.0], [Vector3(-14, -11, -112), 38.0], [Vector3(46, -9, -98), 34.0]]:
+	for hill: Array in [[Vector3(-128, -9, -40), 34.0], [Vector3(100, -9, -44), 34.0]]:
 		_add(root, _blob(), _material(Color(0.07, 0.09, 0.15)), hill[0], Vector3(0, hill[1] * 3.0, 0), Vector3(2.4, 1.0, 1.4) * hill[1])
 	var blades: Array[Transform3D] = []
 	for i in 1500:
@@ -141,6 +151,8 @@ func _is_paved(where: Vector3) -> bool:
 	for bed in BEDS:
 		if absf(where.x - bed.x) < 1.6 and absf(where.z - bed.z) < 1.0:
 			return true
+	if where.z > -11.0 and absf(where.x + 15.6) < 1.3:
+		return true
 	if where.z < -25.5 and absf(where.x + 11.0) < 1.6:
 		return true
 	return where.distance_to(POND) < 2.9 or where.distance_to(WELL) < 1.1 or where.distance_to(PATCH) < 0.9
@@ -166,15 +178,6 @@ func _night(root: Node3D) -> void:
 		var at := Vector3(sin(turn) * cos(up), sin(up), cos(turn) * cos(up)) * 95.0
 		stars.append(Transform3D(Basis.from_scale(Vector3.ONE * _rng.randf_range(0.2, 0.55)), at))
 	_scatter(_sky, BoxMesh.new(), _sky_light(Color(0.85, 0.9, 1.0)), stars)
-
-
-## Bright whatever the fog does.
-func _sky_light(color: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.disable_fog = true
-	m.albedo_color = color
-	return m
 
 
 func _ball() -> SphereMesh:
@@ -380,7 +383,7 @@ func _pebble() -> SphereMesh:
 func _fence(root: Node3D) -> void:
 	var from := YARD.position
 	var to := YARD.end
-	for side: Array in [[Vector3(from.x, 0, to.y), Vector3(from.x, 0, from.y)], [Vector3(from.x, 0, from.y), Vector3(WOODS_GATE.x, 0, from.y)], [Vector3(WOODS_GATE.y, 0, from.y), Vector3(to.x, 0, from.y)], [Vector3(from.x, 0, to.y), Vector3(-12.8, 0, to.y)]]:
+	for side: Array in [[Vector3(from.x, 0, to.y), Vector3(from.x, 0, from.y)], [Vector3(from.x, 0, from.y), Vector3(WOODS_GATE.x, 0, from.y)], [Vector3(WOODS_GATE.y, 0, from.y), Vector3(to.x, 0, from.y)], [Vector3(from.x, 0, to.y), Vector3(-17.0, 0, to.y)], [Vector3(-14.2, 0, to.y), Vector3(-12.8, 0, to.y)]]:
 		var line: Vector3 = side[1] - side[0]
 		var turn := rad_to_deg(atan2(-line.z, line.x))
 		var count := roundi(line.length() / 0.42)
@@ -408,8 +411,8 @@ func _fence(root: Node3D) -> void:
 	luck.seed = 5
 	var bushes: Array[Transform3D] = []
 	var thorns: Array[Transform3D] = []
-	for side: Array in [[Vector3(from.x - 1.1, 0, to.y + 1.0), Vector3(from.x - 1.1, 0, from.y - 0.6)], [Vector3(from.x - 1.1, 0, to.y + 1.0), Vector3(-13.6, 0, to.y + 1.0)]]:
-		var count := int(side[0].distance_to(side[1]) / 0.6)
+	for side: Array in [[Vector3(from.x - 1.1, 0, to.y + 1.0), Vector3(from.x - 1.1, 0, from.y - 0.6)], [Vector3(from.x - 1.1, 0, to.y + 1.0), Vector3(-20.8, 0, to.y + 1.0)]]:
+		var count := maxi(2, int(side[0].distance_to(side[1]) / 0.6))
 		for i in count:
 			var size := luck.randf_range(1.5, 2.4)
 			var where: Vector3 = side[0].lerp(side[1], (i + 0.5) / count) + Vector3(luck.randf_range(-0.2, 0.2), size * 0.5, luck.randf_range(-0.2, 0.2))
@@ -528,6 +531,7 @@ func _crooked_tree(root: Node3D) -> void:
 	solid.shape = seat
 	solid.position = Vector3.DOWN * SWING_LONG
 	_swing.add_child(solid)
+	_carry_wear(_swing)
 	# A crow keeps watch
 	var crow := at + Vector3(-2.9, 7.1, -0.2)
 	var black := _material(Color(0.05, 0.05, 0.08))

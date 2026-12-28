@@ -9,7 +9,7 @@ const DATA := {
 	"fox": {"fur": Color(0.86, 0.38, 0.12), "light": Color(0.97, 0.9, 0.8), "dark": Color(0.2, 0.12, 0.12), "eye": Color(0.95, 0.65, 0.2)},
 	"wolf": {"fur": Color(0.4, 0.42, 0.48), "light": Color(0.78, 0.78, 0.8), "dark": Color(0.22, 0.23, 0.28), "eye": Color(0.65, 0.85, 0.95)},
 	"toad": {"fur": Color(0.36, 0.58, 0.22), "light": Color(0.78, 0.82, 0.48), "dark": Color(0.22, 0.4, 0.16), "eye": Color(0.95, 0.7, 0.2)},
-	"raven": {"fur": Color(0.1, 0.11, 0.18), "light": Color(0.2, 0.23, 0.36), "dark": Color(0.2, 0.19, 0.2), "eye": Color(0.85, 0.85, 0.95)},
+	"raven": {"fur": Color(0.1, 0.11, 0.18), "light": Color(0.2, 0.23, 0.36), "dark": Color(0.42, 0.38, 0.34), "eye": Color(0.85, 0.85, 0.95)},
 	"barn_owl": {"fur": Color(0.55, 0.38, 0.23), "light": Color(0.94, 0.86, 0.72), "dark": Color(0.32, 0.21, 0.14), "eye": Color(1.0, 0.7, 0.15)},
 	"hare": {"fur": Color(0.62, 0.5, 0.38), "light": Color(0.93, 0.87, 0.78), "dark": Color(0.85, 0.55, 0.55), "eye": Color(0.5, 0.3, 0.16)},
 	"bat": {"fur": Color(0.33, 0.21, 0.29), "light": Color(0.55, 0.38, 0.44), "dark": Color(0.2, 0.12, 0.18), "eye": Color(0.9, 0.3, 0.25)},
@@ -81,8 +81,8 @@ static func build_head(head: Node3D, kind: String) -> void:
 		"raven":
 			_scruff(head, fur, 0.16)
 			_skull(head, fur, 0.96)
-			var horn := _fur(Color(0.2, 0.19, 0.2), 0.45, 2)
-			_put(head, _tube(0.012, 0.085, 0.32), horn, Vector3(0, -0.045, -0.34), Vector3(-97, 0, 0), Vector3(0.85, 1, 1))
+			var horn := _fur(Color(0.5, 0.46, 0.4), 0.45, 2)  # pale enough to see against the feathers
+			_put(head, _tube(0.012, 0.085, 0.32), horn, Vector3(0, -0.045, -0.36), Vector3(-97, 0, 0), Vector3(0.85, 1, 1))
 			_put(head, _tube(0.01, 0.06, 0.24), dark, Vector3(0, -0.09, -0.3), Vector3(-86, 0, 0), Vector3(0.85, 1, 0.7))
 			for i in 5:  # ruffled feathers at the back
 				_put(head, _tube(0.0, 0.05, 0.2), light if i % 2 else fur, Vector3((i - 2) * 0.09, -0.06 - 0.03 * absf(i - 2.0), 0.2), Vector3(118, 0, (i - 2) * -14))
@@ -91,7 +91,8 @@ static func build_head(head: Node3D, kind: String) -> void:
 			_scruff(head, dark, 0.13)
 			_skull(head, fur)
 			for side: float in [-1.0, 1.0]:
-				_put(head, _ball(0.15), _fur(Color(0.78, 0.62, 0.42)), Vector3(side * 0.1, 0.0, -0.155), Vector3(0, side * -16, 0), Vector3(1, 1.1, 0.5))
+				_put(head, _ball(0.178), _fur(Color(0.42, 0.25, 0.14)), Vector3(side * 0.11, 0.0, -0.142), Vector3(0, side * -16, side * 22), Vector3(1, 1.24, 0.5))  # the heart of its face, and a dark line round it
+				_put(head, _ball(0.165), _fur(c.light), Vector3(side * 0.105, -0.005, -0.168), Vector3(0, side * -16, side * 22), Vector3(1, 1.22, 0.5))
 				_put(head, _tube(0.0, 0.055, 0.22), dark, Vector3(side * 0.25, 0.17, -0.06), Vector3(0, 0, side * -34))
 			_put(head, _tube(0.0, 0.04, 0.12), _fur(Color(0.95, 0.65, 0.2), 0.4), Vector3(0, -0.06, -0.255), Vector3(-155, 0, 0))
 			_eyes(head, c.eye, Vector3(0.12, 0.035, -0.205), 0.11, fur)

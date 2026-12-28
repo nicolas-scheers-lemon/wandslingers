@@ -140,6 +140,9 @@ static func _gild(thing: Node3D) -> void:
 		var skin := part.material_override as StandardMaterial3D
 		if skin and (skin.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or skin.albedo_color.get_luminance() < 0.02):
 			continue  # glass stays glass, and eyes stay dark
+		var worn := part.material_override as ShaderMaterial
+		if worn and worn.get_shader_parameter("color") is Color and (worn.get_shader_parameter("color") as Color).get_luminance() < 0.02:
+			continue
 		part.material_override = gold
 
 

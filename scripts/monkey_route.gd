@@ -8,7 +8,7 @@ extends RefCounted
 
 const STAGES := 3
 const LEGS := 3  # in a stage: up to the yard, up to the hot spring, up to the boss
-const HURDLES: Array[String] = ["steps", "vanish", "movers", "ring", "beam", "drums", "tower", "scaffold"]
+const HURDLES: Array[String] = ["steps", "vanish", "movers", "ring", "beam", "drums", "tower", "scaffold", "torii", "train", "updraft", "pachinko", "koi"]
 const DECKS := {"start": 11.0, "yard": 17.0, "spring": 15.0, "boss": 22.0}
 const DRUM := 11.8  # how fast a drum throws you up
 const SAFE := 0.74  # nobody jumps perfectly
@@ -16,6 +16,7 @@ const SOLID := 4.6  # how long a zebra crossing stays, of every CROSSING seconds
 const CROSSING := 7.0
 const WARNS := 1.3
 
+var bosses := {}  # leg -> who waits there
 var legs: Array[Dictionary] = []  # "pieces", "deck" (the last piece), "stage"
 
 var _rng := RandomNumberGenerator.new()
@@ -24,6 +25,7 @@ var _tip := Vector3.ZERO  # where the road ends so far
 var _yaw := 0.0
 var _hard := 0.0  # from 0 in the first stage to 1 in the last
 var _bag: Array[String] = []
+var _just := ""
 var _last := {"shape": "", "floor": 0, "tint": 0}  # how the piece before this one looks
 
 
@@ -33,7 +35,20 @@ static func make(seed_: int) -> MonkeyRoute:
 	road._rng.seed = seed_
 	road._taste.seed = seed_ + 77
 	road._lay()
+	road._cast(seed_)
 	return road
+
+
+## An oni or a lucky cat, depending on where you are, but on most roads a daruma has taken the place of one of them. At the
+## top it is either the fox or the skeleton.
+func _cast(seed_: int) -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = seed_ * 7 + 13
+	var swap := dice.randi_range(0, 2)  # the first, the second, or neither
+	for i in legs.size():
+		if legs[i].deck.kind == "boss":
+			var last := i == legs.size() - 1
+			bosses[i] = ("gasha" if dice.randf() < 0.5 else "fox") if last else "daruma" if bosses.size() == swap else "cat" if legs[i].deck.neon else "oni"
 
 
 ## The widest gap you can jump when the other side is this much higher, from standing or from a drum.
@@ -61,6 +76,8 @@ static func where(plat: Dictionary, clock: float) -> Vector3:
 		"bob": return plat.at + Vector3.UP * plat.high * sin(now)
 		"round": return plat.hub + Vector3(sin(now), 0, cos(now)) * plat.reach
 		"over": return plat.hub + Vector3(0, -cos(now), sin(now)) * plat.reach
+		"ride": return plat.at + Vector3.FORWARD * ride_at(plat.ride, clock)
+		"leap": return plat.at + Vector3.DOWN * plat.high * (1.0 - leap(plat, clock))
 	return plat.at
 
 
@@ -82,6 +99,97 @@ static func stab(trap: Dictionary, clock: float) -> Dictionary:
 
 static func _aims(trap: Dictionary, which: float) -> float:
 	return trap.side * PI / 2.0 + (fposmod(sin(which * 12.99 + trap.phase * 78.2) * 437.58, 1.0) - 0.5) * 1.5
+
+
+## How far along its line a train is. There and back: it waits, pulls up, runs, brakes, and waits at the other end.
+static func ride_at(ride: Dictionary, clock: float) -> float:
+	var half: float = ride.dwell + ride.run
+	var t := fposmod(clock / (2.0 * half) + ride.phase, 1.0) * 2.0 * half
+	var back := t > half
+	t = clampf((fposmod(t, half) - ride.dwell) / ride.run, 0.0, 1.0)
+	const RAMP := 0.2
+	var fast := 1.0 / (1.0 - RAMP)
+	var part := fast * t * t / (2.0 * RAMP) if t < RAMP else 1.0 - fast * (1.0 - t) * (1.0 - t) / (2.0 * RAMP) if t > 1.0 - RAMP else fast * (t - RAMP / 2.0)
+	return ride.far * (1.0 - part if back else part)
+
+
+static func ride_speed(ride: Dictionary, clock: float) -> float:
+	return (ride_at(ride, clock + 0.01) - ride_at(ride, clock - 0.01)) / 0.02
+
+
+## How far out of the water a carp is: 0 is under it, 1 is as high as it gets.
+static func leap(plat: Dictionary, clock: float) -> float:
+	var t := fposmod(clock / plat.every + plat.phase, 1.0) * float(plat.every)
+	if t < plat.up:
+		return smoothstep(0.0, plat.up, t)
+	t -= plat.up + plat.stays
+	return 1.0 if t < 0.0 else 1.0 - smoothstep(0.0, 0.6, t)
+
+
+## Whether a column of hot air blows (1), is about to (or about to stop: 0.5), or rests (0).
+static func blows(wind: Dictionary, clock: float) -> float:
+	if not wind.has("every"):
+		return 1.0
+	var part := fposmod(clock / wind.every + wind.phase, 1.0)
+	return 1.0 if part < wind.lasts else 0.5 if part < wind.lasts + 0.14 or part > 0.9 else 0.0
+
+
+static func wind_at(wind: Dictionary, clock: float) -> Vector3:
+	return wind.at + Vector3.RIGHT * wind.get("sway", 0.0) * sin(clock * wind.get("pace", 1.0) + wind.at.z)
+
+
+## Something with wings that goes to and fro across the gap between two winds.
+static func flyer(it: Dictionary, clock: float) -> Vector3:
+	var turn: float = TAU * (clock / it.every + it.phase)
+	return it.at + it.across * (it.wide * sin(turn)) + Vector3.UP * 0.35 * sin(turn * 2.0)
+
+
+static func flies(it: Dictionary, clock: float) -> Vector3:
+	return it.across * signf(cos(TAU * (clock / it.every + it.phase)))
+
+
+## Where the balls of one chute are now: they bounce from nail to nail.
+static func balls(chute: Dictionary, clock: float) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var path: Array = chute.path
+	var age: float = fposmod(clock / chute.every + chute.phase, 1.0) * chute.every
+	while age < (path.size() - 1) * chute.step:
+		var i := int(age / chute.step)
+		var part: float = age / chute.step - i
+		out.append(path[i].lerp(path[i + 1], part) + Vector3.UP * chute.hop * 4.0 * part * (1.0 - part))
+		age += chute.every
+	return out
+
+
+## The fox fires that come down the path between the gates, three lanes wide: how far along they are and which lanes they
+## take. Every row is another one, but the same on every machine.
+static func rolls(trap: Dictionary, clock: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var round_: float = clock / trap.every + trap.phase
+	var n := floorf(round_)
+	while true:
+		var along: float = trap.long - (round_ - n) * trap.every * trap.speed
+		if along < 0.0:
+			return out
+		var luck := fposmod(sin(n * 12.99 + trap.phase * 78.2) * 437.58, 1.0)
+		var which := int(luck * 300.0) % 3 - 1
+		var lanes: Array[int] = [-1, 0, 1]
+		if luck < trap.alone:
+			lanes = [which]
+		elif luck < trap.alone + 0.35:
+			lanes.erase(which)
+		out.append({"n": n, "along": along, "lanes": lanes})
+		n -= 1.0
+	return out
+
+
+## Where you are on a path after so many metres, and which way it goes there.
+static func on_line(line: Array, along: float) -> Dictionary:
+	for i in range(1, line.size()):
+		if along <= line[i].along:
+			var part := clampf(inverse_lerp(line[i - 1].along, line[i].along, along), 0.0, 1.0)
+			return {"at": line[i - 1].at.lerp(line[i].at, part), "turn": lerp_angle(line[i - 1].turn, line[i].turn, part)}
+	return line[-1]
 
 
 ## How far a platform reaches from its middle in some direction (0 is towards where you came from), if its sides were at 1.
@@ -177,7 +285,10 @@ func _next_hurdle() -> String:
 			var held := _bag[i]
 			_bag[i] = _bag[k]
 			_bag[k] = held
-	return _bag.pop_back()
+		if _bag[-1] == _just:  # never twice in a row
+			_bag.push_front(_bag.pop_back())
+	_just = _bag.pop_back()
+	return _just
 
 
 func _piece(kind: String, neon: bool, turn: float) -> Dictionary:
@@ -244,6 +355,11 @@ func _hurdle(kind: String, neon: bool) -> Dictionary:
 		"beam": return _beam(piece)
 		"drums": return _drums(piece)
 		"scaffold": return _scaffold(piece)
+		"torii": return _torii(piece)
+		"train": return _train(piece)
+		"updraft": return _updraft(piece)
+		"pachinko": return _pachinko(piece)
+		"koi": return _koi(piece)
 	return _tower(piece)
 
 
@@ -515,3 +631,208 @@ func _scaffold(piece: Dictionary) -> Dictionary:
 			_plat(piece, "board", Vector3(x, y, z - size.y / 2.0), size)
 		from = Rect2(x - size.x / 2.0, z - size.y, size.x, size.y)
 	return _end(piece, Vector3(0, y, from.position.y))
+
+
+## The path to the shrine of the foxes, through a thousand gates. It is old and has holes in it, it winds, and the foxes
+## send their fires down it: hop over them, or step aside if they left you room.
+func _torii(piece: Dictionary) -> Dictionary:
+	var spot := Vector3(0, 0, -1.4)
+	var turn := 0.0
+	var side := 1.0 if _rng.randf() < 0.5 else -1.0
+	var count := _rng.randi_range(6, 9)
+	var wide := lerpf(3.0, 2.7, _hard)
+	var line := []
+	var along := 0.0
+	for i in count:
+		var inside := i > 0 and i < count - 1
+		var was := turn
+		turn = side * _rng.randf_range(0.08, 0.5) if inside else 0.0
+		if absf(spot.x) > 3.0 and inside:
+			turn = signf(spot.x) * absf(turn)
+		side = -side if _rng.randf() < 0.7 else side
+		if i:
+			var rise := _rng.randf_range(0.35, 0.85) if _rng.randf() < 0.65 else 0.0 if _rng.randf() < 0.7 else -0.4
+			var far := _gap(maxf(0.0, rise)) * _rng.randf_range(0.45, 0.95)
+			spot += Vector3(-sin((was + turn) / 2.0), 0, -cos((was + turn) / 2.0)) * far + Vector3.UP * rise
+			along += Vector2(far, rise).length()
+		line.append({"at": spot, "turn": turn, "along": along})
+		var long := _rng.randf_range(4.2, 7.6)
+		var end := spot + Vector3(-sin(turn), 0, -cos(turn)) * long
+		_plat(piece, "path", (spot + end) / 2.0, Vector2(wide, long), {"turn": turn})
+		spot = end
+		along += long
+		line.append({"at": spot, "turn": turn, "along": along})
+	piece.line = line
+	var speed := lerpf(3.8, 5.0, _hard) * _rng.randf_range(0.92, 1.1)
+	piece.traps.append({"rolls": true, "at": line[-1].at, "long": along, "speed": speed, "every": lerpf(27.0, 21.0, _hard) * _rng.randf_range(0.85, 1.15) / speed,
+		"phase": _rng.randf(), "alone": lerpf(0.4, 0.2, _hard)})
+	return _end(piece, spot)
+
+
+const CAR := 6.5  # how long a carriage is
+const TRACK := 2.3  # how far each of the two lines is from the middle
+const RUNG := 1.3  # between two carriages
+
+
+## On the roof of the loop line, or of a festival float that got away. Two of them go up and down; get on at the back, and
+## be at the front when it stops. On the way there are signs, and they are not meant for people on the roof.
+func _train(piece: Dictionary) -> Dictionary:
+	var cars := 3
+	var deep := 3.4
+	_plat(piece, "stop", Vector3(0, 0.1, -1.4 - deep / 2.0), Vector2(8.4, deep))
+	var tail := -1.4 - deep - 1.0
+	var nose := tail - cars * CAR - (cars - 1) * RUNG
+	var far := _rng.randf_range(70.0, 84.0)
+	var run := far / (0.8 * lerpf(10.0, 12.5, _hard) * _rng.randf_range(0.94, 1.06))
+	var ride := {"far": far, "dwell": 2.6, "run": run, "phase": _rng.randf()}
+	var signs := []
+	for t in 2:
+		var side := 1.0 if t else -1.0
+		var mine: Dictionary = ride.duplicate()
+		mine.phase = fposmod(ride.phase + 0.5 * t, 1.0)
+		for i in cars:
+			_plat(piece, "car", Vector3(TRACK * side, 0.3, tail - CAR / 2.0 - i * (CAR + RUNG)), Vector2(2.9, CAR), {"moves": "ride", "ride": mine, "track": t, "car": i})
+		var z := nose - _rng.randf_range(7.0, 11.0)
+		var before := ""
+		while z > tail - far + 3.0:
+			var how: String = ["low", "left", "right"][_rng.randi() % 3]
+			if how == before:
+				how = {"low": "left", "left": "right", "right": "low"}[how]
+			before = how
+			signs.append({"track": t, "z": z, "how": how})
+			z -= lerpf(17.0, 13.5, _hard) * _rng.randf_range(0.9, 1.15)
+	piece.traps.append({"signs": signs, "at": Vector3.ZERO, "ride": ride, "roof": 0.3})
+	piece.rides = [piece.plats[1].ride, piece.plats[1 + cars].ride]
+	var there := nose - far - 1.0
+	piece.nose = nose
+	_plat(piece, "stop", Vector3(0, 0.4, there - 2.6), Vector2(8.4, 5.2))  # deep, for who cannot wait for it to stop
+	return _end(piece, Vector3(0, 0.4, there - 5.2))
+
+
+const DRIFT := 2.3  # how fast an umbrella comes down
+const DRAUGHT := 6.5  # how tall a wind is, out there
+
+## Hot air: steam out of the mountain, or out of the subway. It takes you up, an umbrella takes you on to the next. Every
+## one of these has a mood of its own: geysers that take turns, columns that sway like reeds, or traffic in between.
+func _updraft(piece: Dictionary) -> Dictionary:
+	piece.winds = []
+	piece.mood = ["geysers", "reeds", "traffic"][_rng.randi() % 3]
+	var flyers := []
+	var every := _rng.randf_range(4.4, 5.2)
+	var pace := _rng.randf_range(0.8, 1.15)
+	var spot := Vector3(0, 0, -1.3)
+	for half in 2:
+		var vent := spot + Vector3(0, -0.03, -1.4)
+		_plat(piece, "vent", vent, Vector2(2.8, 2.8))
+		var top := vent + Vector3.UP * _rng.randf_range(4.2, 5.4)
+		piece.winds.append({"at": top, "wide": 1.35, "tall": top.y - vent.y + 0.4})
+		var side := 1.0 if _rng.randf() < 0.5 else -1.0
+		var phase := _rng.randf()
+		for i in _rng.randi_range(2, 3) + (half if _hard > 0.3 else 0):
+			var turn := side * _rng.randf_range(0.2, 0.75)
+			if absf(top.x) > 3.5:
+				turn = -signf(top.x) * absf(turn)
+			side = -side
+			var way := Vector3(sin(turn), 0, -cos(turn))
+			var before := top
+			top += way * _rng.randf_range(6.9, 7.7 + 0.5 * _hard) + Vector3.UP * _rng.randf_range(-0.5, 0.5)
+			var wind := {"at": top, "wide": _rng.randf_range(1.2, 1.5) - 0.15 * _hard, "tall": DRAUGHT, "free": true}
+			match piece.mood:
+				"geysers":  # each a little after the one before, so you can ride them like a wave
+					wind.merge({"every": every, "phase": phase - i * _rng.randf_range(0.22, 0.34), "lasts": 0.5 - 0.06 * _hard})
+				"reeds":
+					wind.merge({"sway": _rng.randf_range(1.5, 2.1 + 0.5 * _hard), "pace": pace})
+				"traffic":
+					wind.merge({"every": every * 1.4, "phase": _rng.randf(), "lasts": 0.68})
+			for k in (2 if _hard > 0.4 else 1) if piece.mood == "traffic" else 1 if _rng.randf() < _hard * 0.7 else 0:
+				var part := 0.5 if piece.mood != "traffic" or _hard <= 0.4 else 0.36 + 0.3 * k
+				flyers.append({"at": before.lerp(top, part) + Vector3.DOWN * (0.3 + 1.7 * part - 1.0 + _rng.randf_range(0.0, 0.5)), "across": way.cross(Vector3.UP), "wide": _rng.randf_range(3.6, 4.6),
+					"every": _rng.randf_range(3.3, 4.3), "phase": _rng.randf()})
+			piece.winds.append(wind)
+		spot = Vector3(top.x * 0.75, top.y - _rng.randf_range(3.4, 4.4), top.z - _rng.randf_range(4.4, 5.8))
+		_plat(piece, "step", spot + Vector3(0, 0, -1.3), Vector2(2.8, 2.6))
+		piece["land%d" % half] = piece.winds.size()  # the winds before this landing
+		spot.z -= 2.6
+	if flyers:
+		piece.traps.append({"flyers": flyers, "at": Vector3.ZERO})
+	return _end(piece, spot)
+
+
+const FACE := -6.3  # of the pachinko machine
+
+
+## A pachinko machine as tall as a house, or the board some giant plays at the shrine fair. You are the ball that goes up.
+func _pachinko(piece: Dictionary) -> Dictionary:
+	_plat(piece, "tray", Vector3(0, 0.1, -3.7), Vector2(11.8, 4.6))  # who falls, falls in here
+	var x := 0.0
+	var y := 0.1
+	var way := 1.0 if _rng.randf() < 0.5 else -1.0
+	var wide := 2.4
+	var many := _rng.randi_range(12, 15)
+	for i in many:
+		var rise := _rng.randf_range(0.65, 0.95)
+		var next := _rng.randf_range(1.6, 2.2) - 0.2 * _hard
+		y += rise
+		if i:
+			if absf(x + way * 3.2) > 5.0 or _rng.randf() < 0.18:
+				way = -way
+			x += way * ((wide + next) / 2.0 + _gap(rise) * _rng.randf_range(0.35, 0.75))
+			x = clampf(x, -5.0, 5.0)
+		wide = next
+		_plat(piece, "pin", Vector3(x, y, FACE + 1.05), Vector2(wide, 2.0), {"oneway": true})
+	y += 0.7
+	var out := clampf(x, -3.2, 3.2)
+	_plat(piece, "step", Vector3(out, y, FACE - 1.6), Vector2(4.4, 3.0))
+	piece.tall = y
+	var chutes := []
+	for k in 2 + roundi(_hard) + (1 if _rng.randf() < 0.5 else 0):
+		var at := Vector3(_rng.randf_range(-4.5, 4.5), y + 1.4, FACE + 1.05)
+		var path := [at]
+		while at.y > 2.2:
+			at += Vector3(_rng.randf_range(0.7, 1.9) * (1.0 if _rng.randf() < 0.5 else -1.0), -_rng.randf_range(1.2, 1.9), 0)
+			at.x = absf(at.x) * signf(at.x) if absf(at.x) < 5.4 else signf(at.x) * 4.2
+			for pin: Dictionary in piece.plats:  # it bounces on what is there
+				if pin.look == "pin" and absf(pin.at.x - at.x) < pin.size.x / 2.0 + 0.2 and absf(pin.at.y - at.y) < 0.9:
+					at.y = pin.at.y + 0.42
+			path.append(at)
+		var out_ := 1.0 if at.x > 0.0 else -1.0
+		path.append(Vector3(clampf(at.x + out_, -5.6, 5.6), 0.55, at.z))  # over the tray and off
+		path.append(Vector3(7.2 * out_, 0.2, at.z))
+		path.append(Vector3(8.2 * out_, -8.0, at.z))
+		chutes.append({"path": path, "every": lerpf(6.6, 4.8, _hard) * _rng.randf_range(0.85, 1.2), "phase": _rng.randf(), "step": 0.6, "hop": 0.55})
+	piece.traps.append({"balls": chutes, "at": Vector3.ZERO})
+	return _end(piece, Vector3(out, y, FACE - 3.1))
+
+
+## Carp that want to be dragons. They leap up the fall one after the other, and some of them take you along.
+func _koi(piece: Dictionary) -> Dictionary:
+	var spot := Vector3(0, 0, 0)
+	var half := 0.0
+	var side := 1.0 if _rng.randf() < 0.5 else -1.0
+	for part in 2 + (1 if _hard > 0.4 else 0):
+		var every := 7.4
+		var phase := _rng.randf()
+		var delay := 0.0
+		var many := _rng.randi_range(3, 4)
+		var lifts := _rng.randi_range(1, many - 1)
+		for i in many:
+			var lift := i == lifts
+			var rise := 0.3 if lift else _rng.randf_range(0.45, 0.8)
+			var high := _rng.randf_range(2.2, 3.0) if lift else 2.4
+			var long := _rng.randf_range(2.3, 2.7)
+			var turn := side * _rng.randf_range(0.1, 0.6)
+			if absf(spot.x) > 1.8:
+				turn = -signf(spot.x) * absf(turn)
+			side = -side
+			spot += Vector3(sin(turn), 0, -cos(turn)) * (half + _gap(rise) * _rng.randf_range(0.5, 0.8) + long / 2.0) + Vector3.UP * (rise + (high if lift else 0.0))
+			half = long / 2.0
+			delay += 3.6 if lift else 1.2  # time enough to get on the golden one before it goes
+			_plat(piece, "koi", spot, Vector2(1.7, long), {"moves": "leap", "high": high, "every": every, "phase": fposmod(phase - delay / every, 1.0), "up": 0.7 if lift else 0.45,
+				"stays": 2.0 if lift else 4.4, "lift": lift, "skin": _rng.randf()})
+			delay += 0.3 if lift else 0.0
+		var y := spot.y + _rng.randf_range(0.3, 0.7)
+		var z := spot.z - half - _rng.randf_range(1.2, 1.8)
+		_plat(piece, "step", Vector3(spot.x * 0.5, y, z - 1.3), Vector2(2.9, 2.6))
+		spot = Vector3(spot.x * 0.5, y, z - 1.3)
+		half = 1.3
+	return _end(piece, spot + Vector3.FORWARD * half)

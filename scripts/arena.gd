@@ -67,6 +67,121 @@ func _build(root: Node3D) -> void:
 	for i in 8:
 		_lantern(root, _on_circle(TAU * (i + 0.5) / 8.0, 19.8), bark)
 	_hut(root, _on_circle(PI * 0.75, 25.0))
+	_broken_moon(root)
+	_dial(root)
+	for i in 6:
+		_moon_stone(get_node("Pillar%d" % (i + 1)), i)
+
+
+const MOON_WAY := Vector3(0.4, 0.42, -0.81)  # the Moon light shines from there
+const MOONLIGHT := Color(0.72, 0.82, 1.0)
+
+
+## What gave the Moon Ring its name: long ago somebody missed.
+func _broken_moon(root: Node3D) -> void:
+	var sky := Node3D.new()
+	root.add_child(sky)
+	var orb := SphereMesh.new()
+	orb.radial_segments = 20
+	orb.rings = 10
+	var face := _sky_light(Color(0.74, 0.76, 0.93))
+	var crater := _sky_light(Color(0.52, 0.52, 0.74))
+	var chunk := _sky_light(Color(0.62, 0.62, 0.84))
+	moons.append_array([face, crater, chunk])
+	sky.position = MOON_WAY.normalized() * 92.0
+	sky.basis = Basis.looking_at(MOON_WAY)  # +Z is towards the mages
+	_add(sky, orb, face, Vector3.ZERO, Vector3.ZERO, Vector3.ONE * 23.0)
+	for spot: Array in [[Vector3(-4.4, 4.0, 9.4), 4.2], [Vector3(3.6, -3.4, 10.2), 3.0], [Vector3(-3.0, -5.2, 9.5), 2.2], [Vector3(0.4, 1.2, 11.2), 1.6], [Vector3(-7.6, -1.4, 8.2), 1.8]]:
+		_add(sky, orb, crater, spot[0], Vector3.ZERO, Vector3(spot[1], spot[1], 0.9))
+	# The bite that is gone, and where it went.
+	var night := _sky_light(Color(0.14, 0.1, 0.32))
+	_add(sky, SpellLooks.rock(3), night, Vector3(7.4, 6.4, 8.0), Vector3(0, 0, 20), Vector3(3.9, 3.3, 3.2))
+	_add(sky, SpellLooks.rock(4), night, Vector3(4.6, 8.6, 7.9), Vector3(0, 0, 60), Vector3(2.0, 1.8, 1.8))
+	var chunks: Array[Transform3D] = []
+	var tilt := Basis.from_euler(Vector3(0.42, 0, -0.42))
+	for i in 260:
+		var angle := _rng.randf() * TAU
+		var out := 18.5 + _rng.randf() * _rng.randf() * 7.0
+		var size := 0.25 + 1.1 * pow(_rng.randf(), 3.0)
+		chunks.append(Transform3D(Basis.from_euler(Vector3(_rng.randf(), _rng.randf(), _rng.randf()) * TAU).scaled(Vector3(1.3, 0.8, 1.0) * size), tilt * Vector3(sin(angle) * out, _rng.randf_range(-0.4, 0.4), cos(angle) * out)))
+	for big: Array in [[0.5, 1.9], [0.85, 1.3], [2.3, 1.5], [4.4, 1.7]]:
+		chunks.append(Transform3D(Basis.from_euler(Vector3(big[0], big[0] * 3.0, 0)).scaled(Vector3.ONE * float(big[1])), tilt * Vector3(sin(big[0]) * 20.0, 0, cos(big[0]) * 20.0)))
+	_scatter(sky, SpellLooks.rock(2), chunk, chunks)
+	for part: MeshInstance3D in sky.find_children("*", "MeshInstance3D", true, false):
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or the arena lies in its shade
+	var stars: Array[Transform3D] = []
+	for i in 200:
+		var up := _rng.randf_range(0.2, 1.45)
+		var turn := _rng.randf() * TAU
+		stars.append(Transform3D(Basis.from_scale(Vector3.ONE * _rng.randf_range(0.2, 0.5)), Vector3(sin(turn) * cos(up), sin(up), cos(turn) * cos(up)) * 125.0))
+	_scatter(root, BoxMesh.new(), _sky_light(Color(0.75, 0.75, 1.0)), stars)
+
+
+## A round stone floor with the eight moons of a month let into it.
+func _dial(root: Node3D) -> void:
+	var slabs := ShaderMaterial.new()
+	slabs.shader = preload("res://shaders/blocks.gdshader")
+	slabs.set_shader_parameter("color", Color(0.4, 0.37, 0.52))
+	slabs.set_shader_parameter("gap", Color(0.1, 0.07, 0.17))
+	slabs.set_shader_parameter("size", Vector2(1.5, 1.1))
+	slabs.set_shader_parameter("laid", 3)
+	_add(root, _cone(4.55, 4.6, 0.05, 40), slabs, Vector3(0, 0.005, 0))
+	var pale := _material(Color(0.5, 0.72, 1.0), 0.5)
+	pale.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var dark := _material(Color(0.07, 0.05, 0.13))
+	for i in 8:
+		var where := _on_circle(TAU * i / 8.0, 3.35)
+		_add(root, _cone(0.52, 0.52, 0.02, 20), dark, where + Vector3.UP * 0.028)
+		_add(root, _moon_phase(i), pale, where + Vector3.UP * 0.045, Vector3(-90, rad_to_deg(TAU * i / 8.0) + 180.0, 0), Vector3.ONE * 0.42)
+
+
+## Lit part of the moon on day which of eight, in the XY plane; 0 is new and 4 is full.
+func _moon_phase(which: int) -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var edge := cos(PI * (which if which <= 4 else 8 - which) / 4.0)  # where the shadow begins: 1 to -1
+	var side := 1.0 if which <= 4 else -1.0
+	if which == 0:
+		edge = 0.86
+	for i in 12:
+		var spots: Array[Vector3] = []
+		for k in 2:
+			var angle := -PI / 2.0 + PI * (i + k) / 12.0
+			spots.append(Vector3(cos(angle) * side, sin(angle), 0))
+			spots.append(Vector3(cos(angle) * side * edge, sin(angle), 0))
+		for n: int in [0, 1, 2, 2, 1, 3]:
+			tool.set_normal(Vector3.BACK)
+			tool.add_vertex(spots[n])
+	return tool.commit()
+
+
+## The pillars were here before the forest. Each keeps one night of the month, and lights up its moon.
+func _moon_stone(pillar: Node3D, which: int) -> void:
+	var stone := _material([Color(0.42, 0.39, 0.54), Color(0.36, 0.35, 0.5), Color(0.46, 0.41, 0.52)][which % 3])
+	var moss := _material(Color(0.16, 0.34, 0.34))
+	for part in ["Shaft", "Base", "Cap"]:
+		(pillar.get_node(part) as MeshInstance3D).material_override = stone
+	var cap := pillar.get_node("Cap") as MeshInstance3D
+	cap.rotation_degrees = Vector3(0, _rng.randf_range(-14, 14), _rng.randf_range(2, 5) * (1 if which % 2 else -1))
+	for high: float in [0.55, 4.55]:
+		_add(pillar, _cone(0.98 - high * 0.028, 1.02 - high * 0.028, 0.24, 10), stone, Vector3(0, high, 0))
+	_add(pillar, _blob(), moss, Vector3(0, 0.36, 0), Vector3(0, which * 50, 0), Vector3(2.15, 0.3, 2.0))
+	_add(pillar, _blob(), moss, Vector3(0.4, 5.36, 0.3), Vector3.ZERO, Vector3(1.5, 0.22, 1.2))
+	var glow := _material(Color(0.5, 0.72, 1.0), 0.8)
+	glow.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var dark := _material(Color(0.09, 0.07, 0.16))
+	var inward := rad_to_deg(atan2(-pillar.position.x, -pillar.position.z))
+	for i in 2:  # towards the middle, and the other way
+		var angle := inward + i * 180.0
+		var way := _on_circle(deg_to_rad(angle), 1.0)
+		var turn := Vector3(0, angle, 0)
+		_add(pillar, _cone(0.66, 0.7, 0.3, 8), stone, way * 0.78 + Vector3.UP * 3.3, Vector3(90, angle, 0))
+		_add(pillar, _cone(0.58, 0.58, 0.02, 16), dark, way * 0.935 + Vector3.UP * 3.3, Vector3(90, angle, 0))
+		_add(pillar, _moon_phase(which + 1), glow, way * 0.955 + Vector3.UP * 3.3, turn, Vector3.ONE * 0.5)
+	for i in 4:
+		var where := _on_circle(which + i * 1.7, _rng.randf_range(1.35, 1.8))
+		_add(pillar, SpellLooks.rock(i), stone, where + Vector3.UP * 0.08, Vector3(i * 40, i * 70, 0), Vector3.ONE * _rng.randf_range(0.14, 0.3))
+	_glow_light(pillar, Vector3(0, 3.4, 0) + pillar.position.direction_to(Vector3.ZERO) * 1.9, MOONLIGHT, 1.3, 5.0)
 
 
 func _on_circle(angle: float, radius: float) -> Vector3:
@@ -78,6 +193,8 @@ func looks_from(spot: Vector3) -> float:
 	return atan2(spot.x, spot.z)
 
 
+## Wood, stone, bark and iron, all a little worn; what glows stays clean. Things that travel get their wear stuck to
+## them with _carry_wear().
 func _material(color: Color, glow := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
@@ -86,6 +203,63 @@ func _material(color: Color, glow := 0.0) -> StandardMaterial3D:
 		m.emission_enabled = true
 		m.emission = color
 		m.emission_energy_multiplier = glow
+	elif color.get_luminance() > 0.03:
+		wear(m)
+	return m
+
+
+static var _worn: ImageTexture
+
+
+## Blotches and scratches, laid over things in world space so that no two look the same.
+static func wear(m: StandardMaterial3D) -> void:
+	if _worn == null:
+		const SIDE := 128
+		var noise := FastNoiseLite.new()
+		noise.seed = 5
+		noise.frequency = 0.035
+		noise.fractal_octaves = 4
+		var blots := noise.get_seamless_image(SIDE, SIDE)
+		noise.seed = 11
+		noise.frequency = 0.22
+		noise.fractal_octaves = 2
+		var specks := noise.get_seamless_image(SIDE, SIDE)
+		var image := Image.create(SIDE, SIDE, false, Image.FORMAT_RGB8)
+		for y in SIDE:
+			for x in SIDE:
+				var dirt := smoothstep(0.3, 0.68, blots.get_pixel(x, y).r)
+				var shade := lerpf(0.66, 0.93, dirt) + 0.2 * (specks.get_pixel(x, y).r - 0.5)
+				if specks.get_pixel(x * 5 % SIDE, y / 3).r > 0.74:
+					shade += 0.12  # a scratch
+				shade = clampf(shade, 0.45, 1.0)
+				image.set_pixel(x, y, Color(shade, shade * lerpf(0.95, 1.0, dirt), shade * lerpf(0.9, 1.0, dirt)))
+		image.generate_mipmaps()
+		_worn = ImageTexture.create_from_image(image)
+	m.albedo_texture = _worn
+	m.albedo_color = Color(m.albedo_color.r / 0.7, m.albedo_color.g / 0.7, m.albedo_color.b / 0.7, m.albedo_color.a).clamp()
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * 0.4
+
+
+## For what travels, turns or swings: its wear goes along, instead of the world's sliding over it.
+func _carry_wear(thing: Node3D) -> void:
+	for part: MeshInstance3D in thing.find_children("*", "MeshInstance3D", true, false) + ([thing] if thing is MeshInstance3D else []):
+		var skin := part.material_override as StandardMaterial3D
+		if skin and skin.uv1_world_triplanar:
+			skin = skin.duplicate()
+			skin.uv1_world_triplanar = false
+			skin.uv1_scale = Vector3.ONE * 1.5
+			part.material_override = skin
+
+
+## Bright whatever the fog does.
+func _sky_light(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.disable_fog = true
+	m.albedo_color = color
 	return m
 
 

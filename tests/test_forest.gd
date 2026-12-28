@@ -63,6 +63,8 @@ func _initialize() -> void:
 		for from: Vector3 in [LairForest.TRAIL[3], LairForest.TRAIL[5], LairForest.TRAIL[7]]:
 			me.jump_to(from + Vector3.UP * 0.05)
 			await _walk(from + way * 70.0, 260)
+			if LairCliffs.DOWNS.grow(3.0).has_point(me.global_position) and absf(me.global_position.x) < 4.0:
+				continue  # over the downs, to the sea
 			if not LairForest.WOODS.grow(0.5).has_point(Vector2(me.global_position.x, me.global_position.z)):
 				escaped += str(me.global_position)
 	_check("the brambles keep you in %s" % escaped, escaped == "")

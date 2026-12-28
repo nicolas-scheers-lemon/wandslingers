@@ -22,9 +22,26 @@ static func body(spell: String) -> Node3D:
 			for axis: Vector3 in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
 				_part(root, _gem(), Effects.glow(Color(0.7, 0.5, 1.0)), Vector3.ZERO, Vector3.ONE * 0.07 + axis * 0.27)
 			_part(root, _gem(), Effects.glow(Color(1, 0.95, 1)), Vector3.ZERO, Vector3.ONE * 0.13)
-		"fireball", "spice", "cinder":
+		"cinder":  # a lump of the coals in its belly
+			_part(root, rock(4), _dull(Color(0.13, 0.07, 0.06)), Vector3.ZERO, Vector3.ONE * 0.42)
+			for i in 6:  # still red in the cracks
+				var side := Vector3.UP.rotated(Vector3.BACK, i * TAU / 6.0)
+				_part(root, rock(i), Effects.glow(Color(1.0, 0.3, 0.05)), side * 0.17 + Vector3(0, 0, -0.18 + 0.16 * (i % 3)), Vector3.ONE * 0.2)
+			_part(root, _ball(1.0, 14, 9), _flame(1.0), Vector3(0, 0, 0.28), Vector3(0.26, 0.26, 0.3))
+		"spice":  # breath: a loose handful of flames, and peppers in it
+			for i in 5:
+				var side := Vector3.UP.rotated(Vector3.BACK, i * TAU / 5.0 + 0.4) * (0.24 if i else 0.0)
+				_part(root, _ball(1.0, 12, 8), _flame(1.0), side + Vector3(0, 0, 0.1 * (i % 3) - 0.1), Vector3.ONE * (0.2 if i else 0.27))
+			for i in 3:
+				var pepper := _part(root, _spike(), _dull(Color(0.85, 0.06, 0.04), 0.9), Vector3.UP.rotated(Vector3.BACK, i * TAU / 3.0) * 0.3 + Vector3(0, 0, -0.2), Vector3(0.08, 0.3, 0.08))
+				pepper.rotation = Vector3(-PI / 2 + 0.5 * i, i * 1.3, 0)
+		"fireball":
 			_part(root, _ball(1.0, 18, 12), _flame(1.0), Vector3.ZERO, Vector3.ONE * 0.4)
-		"ice", "icicle":  # a bundle of icicles
+		"icicle":  # one, long and thin, off the wraith's fingers
+			var needle := _part(root, _spike(), _ice(), Vector3(0, 0, -0.1), Vector3(0.1, 1.35, 0.1))
+			needle.rotation.x = -PI / 2
+			_part(root, _gem(), Effects.glow(Color(0.8, 0.95, 1.0)), Vector3(0, 0, 0.56), Vector3(0.12, 0.12, 0.2))
+		"ice":  # a bundle of icicles
 			var spike := _part(root, _spike(), _ice(), Vector3(0, 0, -0.1), Vector3(0.15, 1.05, 0.15))
 			spike.rotation.x = -PI / 2
 			for i in 5:
@@ -70,6 +87,11 @@ static func body(spell: String) -> Node3D:
 		"splinter":  # a branch it once ran through
 			var stick := _part(root, _spike(), _dull(Color(0.42, 0.26, 0.14), 0.5), Vector3.ZERO, Vector3(0.13, 0.95, 0.13))
 			stick.rotation.x = -PI / 2
+			for i in 4:  # with thorns, and one leaf that held on
+				var side := Vector3.UP.rotated(Vector3.BACK, i * 1.9)
+				var thorn := _part(root, _spike(), _dull(Color(0.55, 0.36, 0.2), 0.5), side * 0.07 + Vector3(0, 0, 0.32 - 0.17 * i), Vector3(0.06, 0.24, 0.06))
+				thorn.quaternion = Quaternion(Vector3.UP, (side + Vector3(0, 0, 0.5)).normalized())
+			_part(root, _ball(), _dull(Color(0.3, 0.5, 0.18), 0.5), Vector3(0.08, 0.08, 0.4), Vector3(0.12, 0.03, 0.2))
 		"bloodthorn":  # all you see is what comes up behind it
 			pass
 		_:

@@ -39,25 +39,28 @@ static func build(parent: Node3D, wand: String) -> void:
 			_ball(parent, 0.03, gem, Vector3(-0.1, 0.56, 0))
 			_ball(parent, 0.025, gem, Vector3(0.14, 0.53, 0))
 		"ice":  # frosted stick ending in a cluster of icicles
-			_tube(parent, 0.03, 0.026, 0.42, _matte(Color(0.55, 0.65, 0.8)), Vector3(0, 0.12, 0))
+			_tube(parent, 0.03, 0.026, 0.42, _matte(Color(0.62, 0.72, 0.88), 2), Vector3(0, 0.12, 0))
+			for i in 2:  # frozen drips
+				_tube(parent, 0.0, 0.018, 0.09, gem, Vector3(0.028 - 0.056 * i, 0.22 - 0.09 * i, 0))
 			_tube(parent, 0.05, 0.0, 0.34, gem, Vector3(0, 0.49, 0))
 			_tube(parent, 0.035, 0.0, 0.22, gem, Vector3(-0.07, 0.4, 0), 35)
 			_tube(parent, 0.035, 0.0, 0.2, gem, Vector3(0.07, 0.39, 0.02), -38)
-		"zap":  # brass rod, coil rings and two prongs
-			var brass := _matte(Color(0.6, 0.4, 0.15))
+		"zap":  # brass rod and coil rings, and at the end a bolt that was caught
+			var brass := _matte(Color(0.72, 0.5, 0.2), 2)
 			_tube(parent, 0.026, 0.026, 0.46, brass, Vector3(0, 0.12, 0))
 			for i in 3:
 				_tube(parent, 0.055, 0.055, 0.02, gem, Vector3(0, 0.2 + i * 0.06, 0))
-			for side: float in [-1.0, 1.0]:
-				_tube(parent, 0.016, 0.016, 0.16, brass, Vector3(side * 0.05, 0.4, 0), side * -42)
-				_tube(parent, 0.016, 0.006, 0.18, brass, Vector3(side * 0.095, 0.53, 0), side * 8)
-			_ball(parent, 0.045, gem, Vector3(0, 0.52, 0))
+			_ball(parent, 0.045, brass, Vector3(0, 0.37, 0))
+			var bolt: Array[Vector3] = [Vector3(0, 0.37, 0), Vector3(-0.07, 0.47, 0), Vector3(0.055, 0.51, 0), Vector3(-0.035, 0.6, 0), Vector3(0.05, 0.71, 0)]
+			for i in 4:
+				var way := bolt[i + 1] - bolt[i]
+				_tube(parent, 0.032 - 0.006 * i, 0.026 - 0.008 * i, way.length() + 0.012, gem, (bolt[i] + bolt[i + 1]) / 2.0, rad_to_deg(Vector2.UP.angle_to(Vector2(way.x, -way.y))) * -1.0)
 		"earth":  # thick root gripping a mossy rock
 			var root := _matte(Color(0.36, 0.24, 0.13))
 			_tube(parent, 0.04, 0.032, 0.42, root, Vector3(0, 0.12, 0))
 			for side: float in [-1.0, 1.0]:
 				_tube(parent, 0.028, 0.012, 0.24, root, Vector3(side * 0.07, 0.42, 0), side * -14)
-			_ball(parent, 0.1, _matte(Color(0.45, 0.43, 0.42)), Vector3(0, 0.46, 0), Vector3(1, 0.9, 1))
+			_ball(parent, 0.1, _matte(Color(0.5, 0.48, 0.46), 1), Vector3(0, 0.46, 0), Vector3(1, 0.9, 1))
 			_ball(parent, 0.07, gem, Vector3(0, 0.53, 0), Vector3(1.1, 0.5, 1.1))
 			_tube(parent, 0.012, 0.004, 0.12, gem, Vector3(-0.09, 0.2, 0), 55)
 		"wind":  # pale birch with three feathers and a floating ring
@@ -70,7 +73,7 @@ static func build(parent: Node3D, wand: String) -> void:
 			ring.outer_radius = 0.105
 			_add(parent, ring, gem, Vector3(0, 0.36, 0), 18.0, Vector3.ONE)
 		"shadow":  # black claw closing round a violet eye
-			var black := _matte(Color(0.07, 0.05, 0.1))
+			var black := _matte(Color(0.15, 0.1, 0.2), 2)
 			_tube(parent, 0.032, 0.024, 0.42, black, Vector3(0, 0.12, 0))
 			for side: float in [-1.0, 1.0]:
 				_tube(parent, 0.022, 0.02, 0.16, black, Vector3(side * 0.06, 0.38, 0), side * -48)
@@ -91,10 +94,10 @@ static func build(parent: Node3D, wand: String) -> void:
 			_ball(parent, 0.05, gem, Vector3(0.05, 0.5, 0))
 
 
-static func _matte(color: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.9
+## Worn by many hands; kind as in hide.gdshader.
+static func _matte(color: Color, kind := 0) -> ShaderMaterial:
+	var m: ShaderMaterial = Outfits._hide(color, 0.9, kind)
+	m.set_shader_parameter("lit", 0.12)
 	return m
 
 

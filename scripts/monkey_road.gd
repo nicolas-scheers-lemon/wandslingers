@@ -10,6 +10,10 @@ const RISE := 12.0  # how deep in the mist a leg waits for its turn
 const POOL := Vector3(-2.4, 0, -1.6)  # of a hot spring, from the middle of its deck
 const POOL_HALF := 2.9
 const POOL_DEEP := 0.8
+const BAY := 3.2  # of the places to sit beside a spring
+const KERB_HIGH := 0.13
+const KERB_DEEP := 0.34
+const KERB_OFFS: Array[float] = [-0.07, 0.3, 0.5, -0.04]  # how far in from the edge: the outside, the top, the foot, the worn outer edge
 const WATER := -0.14
 const SWAY := 1.15  # how far a trap swings, in radians
 const LEAF_HOLDS := 1.2  # seconds before a leaf goes under
@@ -30,6 +34,11 @@ const LINES := {
 	"sa": [.05, .7, .95, .7, .3, .95, .3, .4, .7, .95, .7, .4, .7, .4, .4, .05],
 	"ru": [.35, .87, .3, .35, .3, .35, .08, .05, .6, .92, .6, .1, .6, .1, .92, .4],
 	"se": [.08, .55, .92, .7, .92, .7, .72, .45, .35, .95, .35, .2, .35, .2, .46, .1, .46, .1, .92, .1],
+	"to": [.35, .95, .35, .05, .35, .6, .85, .4],
+	"ma": [.08, .82, .92, .82, .92, .82, .5, .4, .32, .56, .64, .22],
+	"re": [.28, .93, .28, .1, .28, .1, .92, .5],
+	"3": [.2, .92, .8, .92, .8, .92, .48, .56, .48, .56, .8, .4, .8, .4, .72, .1, .72, .1, .2, .08],
+	"0": [.3, .92, .7, .92, .7, .92, .84, .7, .84, .7, .84, .3, .84, .3, .7, .08, .7, .08, .3, .08, .3, .08, .16, .3, .16, .3, .16, .7, .16, .7, .3, .92],
 	"yu": [.15, .87, .15, .35, .15, .35, .3, .6, .3, .6, .55, .74, .55, .74, .85, .6, .85, .6, .8, .35, .8, .35, .5, .3, .56, .95, .56, .42, .56, .42, .35, .05],
 }
 
@@ -39,6 +48,7 @@ var road: MonkeyRoute
 var _legs: Array[Node3D] = []
 var _moving: Array[Array] = []  # leg -> what moves in it
 var _traps: Array[Array] = []
+var _yipped := {}  # which row of fox fires we last heard coming
 var _drums: Array[Array] = []  # what throws you up
 var _belts: Array[Array] = []  # the slats of a sushi belt
 var _signals: Array[Array] = []  # traffic lights
@@ -51,7 +61,9 @@ var _mats := {}
 var _shapes := {}
 var _air: Environment
 var _sky := Node3D.new()
-var _city := Node3D.new()
+var _city: Node3D
+var _spine: Array[Vector3] = []  # where every piece of the road begins
+var _hazy: Array[ShaderMaterial] = []
 var _sun: MeshInstance3D
 var _mist: Array[MeshInstance3D] = []
 var _petals: CPUParticles3D
@@ -72,6 +84,8 @@ var _raft_floor: ShaderMaterial
 var _paving: Array[ShaderMaterial] = []  # the old yards, the rocks
 var _streets: Array[ShaderMaterial] = []
 var _asphalt: ShaderMaterial
+var rides := RoadRides.new(self)
+var ground := RoadGround.new(self)
 var _tiles: ShaderMaterial
 var _glass: ShaderMaterial
 var _round_glass: ShaderMaterial
@@ -93,6 +107,26 @@ func _notification(what: int) -> void:
 		for leg in _legs:
 			if is_instance_valid(leg) and not leg.is_inside_tree():
 				leg.free()
+
+
+func off_ride(id: int, where: Vector3) -> Vector3:
+	return rides.off_ride(id, where)
+
+
+func on_ride(where: Vector3) -> Vector3:
+	return rides.on_ride(where)
+
+
+func ride_speed(id: int, clock: float) -> Vector3:
+	return rides.speed(id, clock)
+
+
+func lifts(where: Vector3, clock: float) -> bool:
+	return rides.lifts(where, clock)
+
+
+func in_the_draught(where: Vector3) -> bool:
+	return rides.in_the_draught(where)
 
 
 func confine(where: Vector3) -> Vector3:
@@ -162,7 +196,14 @@ func _blocks(color: Color, gap: Color, size: Vector2) -> ShaderMaterial:
 func _paint(color: Color, glow := 0.0) -> StandardMaterial3D:
 	var key := [color, glow]
 	if not _mats.has(key):
-		_mats[key] = _material(color, glow)
+		var m := _material(color, glow)
+		if m.uv1_world_triplanar:  # half of the road moves, and its wear has to come along
+			m.uv1_world_triplanar = false
+			m.uv1_scale = Vector3.ONE
+			if color.get_luminance() > 0.6:  # plates, rice and paper stay clean
+				m.albedo_texture = null
+				m.albedo_color = color
+		_mats[key] = m
 	return _mats[key]
 
 
@@ -202,15 +243,21 @@ func build(route: MonkeyRoute, game: Game) -> void:
 	for list: Array in [_legs, _moving, _traps, _signals, _camps, _drums, _belts]:
 		list.clear()
 	_track.clear()
+	rides.clear()
 	_to = -1
 	_dawning = false
 	_dawn = 0.0
 	for leg in road.legs:
 		for piece: Dictionary in leg.pieces:
-			for k in 5:
-				_track.append(piece.at.lerp(piece.tip, k / 4.0))
+			var many := maxi(4, ceili(piece.at.distance_to(piece.tip) / 9.0))
+			for k in many + 1:
+				_track.append(piece.at.lerp(piece.tip, float(k) / many))
 			if piece.has("hub"):
 				_track.append(MonkeyRoute.at(piece, piece.hub))
+			for bend: Dictionary in piece.get("line", []):
+				_track.append(MonkeyRoute.at(piece, bend.at))
+			for wind: Dictionary in piece.get("winds", []):
+				_track.append(MonkeyRoute.at(piece, wind.at))
 	for i in road.legs.size():
 		var node := Node3D.new()
 		node.name = "Leg%d" % i
@@ -223,8 +270,182 @@ func build(route: MonkeyRoute, game: Game) -> void:
 		_camps.append(null)
 		for piece: Dictionary in road.legs[i].pieces:
 			_make_piece(node, piece, i)
+	_make_tokyo(road.legs[0].pieces[0].luck)
 	neon = road.legs[0].deck.neon
 	_mood = 1.0 if neon else 0.0
+
+
+# --- Tokyo ---
+
+const BLOCK := 15.0  # one building
+const OUT := 420.0  # how far the city goes on past the road; by then the haze has it
+const PART := 14  # blocks in a part, so what is behind you is not drawn
+
+
+## How high the road is at this depth, and where: x, y.
+func _road_at(z: float) -> Vector2:
+	for i in _spine.size() - 1:
+		if z <= _spine[i].z and z >= _spine[i + 1].z:
+			var part := inverse_lerp(_spine[i].z, _spine[i + 1].z, z)
+			return Vector2(lerpf(_spine[i].x, _spine[i + 1].x, part), lerpf(_spine[i].y, _spine[i + 1].y, part))
+	var end := _spine[0] if z > _spine[0].z else _spine[-1]
+	return Vector2(end.x, end.y)
+
+
+## The city stands under the road and all around it. Close by you look down on its roofs; further off it grows.
+func _make_tokyo(luck: int) -> void:
+	if is_instance_valid(_city):
+		_city.free()
+	_city = Node3D.new()
+	_city.name = "Tokyo"
+	add_child(_city)
+	_spine.clear()
+	for leg in road.legs:
+		for piece: Dictionary in leg.pieces:
+			_spine.append(piece.at)
+	_spine.append(road.legs[-1].deck.tip)
+	var dice := RandomNumberGenerator.new()
+	dice.seed = luck
+	var hills := FastNoiseLite.new()  # Shinjuku here, Shibuya there
+	hills.seed = luck
+	hills.frequency = 0.006
+	var skin := _skin("skyline")
+	var from_z := _spine[0].z + OUT
+	var rows := int((from_z - _spine[-1].z + OUT) / BLOCK)
+	var cols := int(OUT * 2.0 / BLOCK)
+	var parts := {}
+	var lamps: Array[Transform3D] = []
+	for row in rows:
+		var z := from_z - row * BLOCK
+		var here := _road_at(z)
+		var near: Array[Vector3] = []
+		for point in _track:
+			if absf(point.z - z) < 75.0:
+				near.append(point)
+		var old := 0.0 if _neon_at_depth(z) else 1.0
+		for col in cols:
+			var x := roundf(here.x / BLOCK) * BLOCK + (col - cols / 2.0) * BLOCK
+			var off := absf(x - here.x)
+			if near and off < 90.0:
+				off = 90.0
+				for point in near:
+					off = minf(off, Vector2(point.x - x, point.z - z).length())
+			if dice.randf() < 0.06:
+				continue
+			var grown := smoothstep(58.0, 170.0, off)
+			var town := clampf(hills.get_noise_2d(x, z) * 1.6 + 0.35, 0.0, 1.0)
+			var top := lerpf(here.y - dice.randf_range(13.0, 21.0), here.y * 0.7 - 16.0 + 12.0 * dice.randf() + 22.0 * town + 62.0 * town * pow(dice.randf(), 2.5), grown)
+			var size := Vector3(dice.randf_range(8.0, 13.5), 85.0, dice.randf_range(8.0, 13.5))
+			var at := Vector3(x + dice.randf_range(-1.5, 1.5), top - size.y / 2.0, z + dice.randf_range(-1.5, 1.5))
+			var key := Vector2i(row / PART, col / PART)
+			var some: Array = parts.get_or_add(key, [])
+			var awake := Color(old * (1.0 - grown), lerpf(0.42, 0.2, old * (1.0 - grown * 0.7)) * dice.randf_range(0.6, 1.2), 0, 0)
+			some.append([Transform3D(Basis.from_scale(size), at), awake])
+			if dice.randf() < 0.3:  # a narrower piece on top
+				var more := dice.randf_range(2.0, 5.0 + 12.0 * town * grown)
+				some.append([Transform3D(Basis.from_scale(Vector3(size.x * 0.6, more, size.z * 0.6)), Vector3(at.x, top + more / 2.0, at.z)), awake])
+				top += more
+			if top > here.y + 14.0 and dice.randf() < 0.5:
+				lamps.append(Transform3D(Basis.IDENTITY, Vector3(at.x, top + 1.0, at.z)))
+	var box := BoxMesh.new()
+	for some: Array in parts.values():
+		_crowd(some, box, skin)
+	var red := _paint(Color(1.0, 0.1, 0.08), 2.0).duplicate() as StandardMaterial3D  # for the helicopters
+	red.disable_fog = true
+	var bulb := BoxMesh.new()
+	bulb.size = Vector3.ONE * 1.3
+	_crowd(lamps.map(func(t: Transform3D) -> Array: return [t, Color.WHITE]), bulb, red)
+	_expressway(46.0, -10.0, 0.0)
+	_expressway(-50.0, -12.0, 1.7)
+	var long := _spine[0].z - _spine[-1].z
+	var side := 1.0 if luck % 2 else -1.0
+	for part: float in [0.22, 0.8]:
+		_tokyo_tower(_beside(long * part, 175.0 * side))
+	_skytree(_beside(long * 0.5, -230.0 * side))
+	_hazy = [skin, _skin("traffic"), _steel(true), _steel(false)]
+
+
+func _beside(far: float, off: float) -> Vector3:
+	var z := _spine[0].z - far
+	var here := _road_at(z)
+	return Vector3(here.x + off, here.y * 0.7 - 22.0, z)
+
+
+func _neon_at_depth(z: float) -> bool:
+	for leg in road.legs:
+		for piece: Dictionary in leg.pieces:
+			if z > piece.tip.z:
+				return piece.neon
+	return road.legs[-1].deck.neon
+
+
+## Many of the same thing for the price of one.
+func _crowd(some: Array, mesh: Mesh, skin: Material) -> void:
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.use_custom_data = true
+	many.mesh = mesh
+	many.instance_count = some.size()
+	for i in some.size():
+		many.set_instance_transform(i, some[i][0])
+		many.set_instance_custom_data(i, some[i][1])
+	var crowd := MultiMeshInstance3D.new()
+	crowd.multimesh = many
+	crowd.material_override = skin
+	crowd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_city.add_child(crowd)
+
+
+## A road for everybody else, beside and below this one.
+func _expressway(off: float, deep: float, wave: float) -> void:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var z := _spine[0].z + OUT
+	var end := _spine[-1].z - OUT
+	var smooth := _road_at(z)
+	var gone := 0.0
+	while z > end:
+		smooth = smooth.lerp(_road_at(z - 25.0), 0.25)
+		var at := Vector3(smooth.x + off + 5.0 * sin(z * 0.02 + wave), smooth.y + deep, z)
+		for side: float in [0.0, 1.0]:
+			tool.set_uv(Vector2(side, gone))
+			tool.add_vertex(at + Vector3((side - 0.5) * 9.0, 0, 0))
+		z -= 10.0
+		gone += 10.0
+	var road_ := _add(_city, tool.commit(), _skin("traffic"), Vector3.ZERO)
+	road_.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _steel(red: bool) -> ShaderMaterial:
+	var key := "steel %s" % red
+	if not _mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/lattice.gdshader")
+		m.set_shader_parameter("color", Color(1.0, 0.32, 0.08) if red else Color(0.5, 0.7, 1.0))
+		m.set_shader_parameter("other", Color(1.0, 0.8, 0.6))
+		m.set_shader_parameter("bands", 1.0 if red else 0.0)
+		_mats[key] = m
+	return _mats[key]
+
+
+## Piece by piece upwards: how wide it is below and above, how tall, and whether you see through it.
+func _stack(foot: Vector3, parts: Array, sides: int, steel: ShaderMaterial, glow: Color) -> void:
+	var y := 0.0
+	var bright := _paint(glow, 1.3).duplicate() as StandardMaterial3D
+	bright.disable_fog = true
+	for part: Array in parts:
+		var mesh := _cone(part[1], part[0], part[2], sides)
+		var m := _add(_city, mesh, steel if part[3] else bright, foot + Vector3.UP * (y + part[2] / 2.0), Vector3(0, 45, 0))
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		y += part[2]
+
+
+func _tokyo_tower(foot: Vector3) -> void:
+	_stack(foot, [[17.0, 8.5, 22.0, true], [8.5, 5.0, 24.0, true], [6.2, 6.2, 4.0, false], [4.4, 2.6, 26.0, true], [3.3, 3.3, 2.5, false], [2.2, 1.0, 18.0, true], [0.5, 0.2, 16.0, false]], 4, _steel(true), Color(1.0, 0.75, 0.45))
+
+
+func _skytree(foot: Vector3) -> void:
+	_stack(foot, [[10.0, 6.0, 45.0, true], [6.0, 4.6, 50.0, true], [5.0, 8.5, 5.0, false], [8.5, 7.0, 3.0, false], [4.0, 3.4, 16.0, true], [4.0, 5.6, 3.5, false], [2.4, 1.4, 14.0, true], [0.8, 0.3, 24.0, false]], 8, _steel(false), Color(0.6, 0.8, 1.0))
 
 
 ## Everyone starts on this deck, with three wands beside it.
@@ -300,25 +521,43 @@ func _make_piece(root: Node3D, piece: Dictionary, leg: int) -> void:
 	node.position = piece.at
 	node.rotation.y = piece.yaw
 	root.add_child(node)
+	if piece.has("rides"):
+		rides.add_trains(piece)
 	for plat: Dictionary in piece.plats:
 		_make_plat(node, piece, plat, leg)
 	for trap: Dictionary in piece.traps:
 		if trap.has("stab"):
 			_make_sticks(node, piece, trap, leg)
-		else:
+		elif trap.has("rolls"):
+			_make_fires(node, piece, trap, leg)
+		elif trap.has("flyers"):
+			rides.make_flyers(node, piece, trap, leg)
+		elif trap.has("signs"):
+			_traps[leg].append({"trap": trap, "piece": piece, "node": node})
+		elif not trap.has("balls"):
 			_make_trap(node, piece, trap, leg)
 	if not piece.neon:
 		_make_streams(node, piece)
 	match piece.kind:
 		"tower": _make_tower(node, piece)
 		"scaffold": _make_scaffold(node, piece)
+		"torii": _make_gates(node, piece)
+		"train": rides.make_line(node, piece)
+		"updraft": rides.make_winds(node, piece, leg)
+		"pachinko": rides.make_machine(node, piece, leg)
+		"koi": rides.make_fall(node, piece)
 		"ring": _make_hub(node, piece, leg)
+		"movers":
+			for plat: Dictionary in piece.plats:
+				if piece.neon and plat.has("way"):
+					ground.shunting_track(node, plat)
 		"vanish":
 			if piece.neon:
-				_make_signal(node, Vector3(3.3, 0.0, -0.4), piece.plats[0].phase, leg)
-				_make_signal(node, piece.plats[piece.second].at + Vector3(2.9, 0, 0.8), piece.plats[piece.second].phase, leg)
+				for spot: Vector3 in [Vector3(3.3, 0.0, -0.9), piece.plats[piece.second].at + Vector3(2.9, 0, 0.8)]:
+					ground.foot(node, spot, Vector2(1.2, 1.2))
+					_make_signal(node, spot, piece.plats[0 if spot.z == -0.9 else piece.second].phase, leg)
 		"start", "yard", "spring", "boss": _dress_deck(node, piece, leg)
-	if piece.kind in ["steps", "movers", "beam", "drums", "scaffold"]:
+	if piece.kind in ["steps", "movers", "beam", "drums", "scaffold", "pachinko", "updraft"]:
 		_gate(node, piece)
 	_line_the_road(node, piece)
 
@@ -327,7 +566,7 @@ func _make_piece(root: Node3D, piece: Dictionary, leg: int) -> void:
 
 func _make_plat(node: Node3D, piece: Dictionary, plat: Dictionary, leg: int) -> void:
 	var look: String = plat.look
-	var moves: bool = plat.has("moves") or plat.has("sinks") or plat.has("blinks")
+	var moves: bool = plat.has("moves") or plat.has("sinks") or plat.has("blinks") or plat.has("oneway")
 	var body: PhysicsBody3D = AnimatableBody3D.new() if moves else StaticBody3D.new()
 	if moves:
 		(body as AnimatableBody3D).sync_to_physics = false  # or it would stay behind when its leg comes up
@@ -340,7 +579,7 @@ func _make_plat(node: Node3D, piece: Dictionary, plat: Dictionary, leg: int) -> 
 		_make_deck(body, piece, plat, size.x)
 		body.set_meta("safe", MonkeyRoute.at(piece, plat.at + Vector3(0, 0.05, size.x * 0.34)))
 		return
-	var round_ := look in ["leaf", "plate", "drum"]
+	var round_ := look in ["leaf", "plate", "drum", "vent"]
 	var thick := 0.5 if look not in ["leaf", "plate", "stripe"] else 0.24
 	var shape: String = plat.get("shape", "")
 	var solid := CollisionShape3D.new()
@@ -350,7 +589,7 @@ func _make_plat(node: Node3D, piece: Dictionary, plat: Dictionary, leg: int) -> 
 		solid.shape = _tube_shape(size.x / 2.0, thick)
 	else:
 		solid.shape = BoxShape3D.new()
-		(solid.shape as BoxShape3D).size = Vector3(size.x, thick, size.y)
+		(solid.shape as BoxShape3D).size = Vector3(RoadGround.VERGE * 2.0 if look == "path" else size.x, thick, size.y)
 	solid.position.y = -thick / 2.0
 	if shape:
 		solid.free()
@@ -376,6 +615,17 @@ func _make_plat(node: Node3D, piece: Dictionary, plat: Dictionary, leg: int) -> 
 			_drums[leg].append({"body": body, "skin": body.get_node("Skin"), "push": plat.throws, "hit": 9.0})
 		"eave": _look_eave(body, piece.neon, size.x, shape)
 		"board": _look_board(body, plat, moves)
+		"path": _look_path(body, piece.neon, size)
+		"stop": rides.look_stop(body, piece.neon, size)
+		"car":
+			rides.look_car(body, piece.neon, size, plat)
+			body.set_meta("ride", rides.trains.size() - 2 + int(plat.track))
+		"vent": rides.look_vent(body, piece.neon, size)
+		"tray": rides.look_tray(body, piece.neon, size)
+		"pin":
+			rides.look_pin(body, piece.neon, size)
+			body.set_meta("safe", MonkeyRoute.at(piece, plat.at + Vector3(0, 0.05, 0)))
+		"koi": rides.look_koi(body, piece.neon, size, plat)
 	if moves:
 		_moving[leg].append({"body": body, "plat": plat, "solid": solid, "sunk": 0.0, "back": 0.0, "parts": body.get_node("Leaf").get_children() if look == "leaf" else [], "light": body.get_node_or_null("Light"), "flower": body.get_node_or_null("Flower"), "rope": body.get_node_or_null("Rope")})
 
@@ -452,24 +702,30 @@ func _look_step(body: Node3D, city: bool, size: Vector2, shape: String) -> void:
 		return
 	var rock := _paint(_rock)
 	_add(body, _prism(shape), _paving[_now.floor], Vector3.ZERO, Vector3.ZERO, Vector3(size.x, 0.28, size.y))
+	var least := 1.0  # where the shape is narrowest
+	for i in 40:
+		least = minf(least, MonkeyRoute.rim(shape, TAU * i / 40.0) if shape else 1.0)
 	for i in 5:  # stacked by somebody very strong
-		var thin := 1.12 - i * 0.13
+		var thin := (0.93 - i * 0.1) * least
 		_add(body, _tube(0.52, 0.46, 1.0, 7), rock, Vector3(_rng.randf_range(-0.12, 0.12), -1.9 - i * 3.0, _rng.randf_range(-0.12, 0.12)), Vector3(_rng.randf_range(-4, 4), _rng.randf() * 90.0, _rng.randf_range(-4, 4)), Vector3(size.x * thin, 3.2, size.y * thin))
 	if _now.tint in [0, 3]:  # a rope that says this rock is holy
 		var straw := _paint(Color(0.7, 0.6, 0.36))
-		_add(body, _tube(0.56, 0.56, 0.16, 9), straw, Vector3(0, -0.75, 0), Vector3(3, 0, -3), Vector3(size.x * 1.1, 1.0, size.y * 1.1))
+		_add(body, _tube(0.56, 0.56, 0.16, 9), straw, Vector3(0, -0.75, 0), Vector3(3, 0, -3), Vector3(size.x * 0.92 * least, 1.0, size.y * 0.92 * least))
 		for i in 4:
-			var slip := Vector3((i - 1.5) * size.x * 0.24, -1.0, size.y * 0.64)
+			var slip := Vector3((i - 1.5) * size.x * 0.24, -1.0, size.y * 0.53 * least)
 			for k in 3:
 				_add(body, _box(), _paint(Color(0.92, 0.92, 0.96), 0.25), slip + Vector3(0.06 * (k % 2), -0.17 * k, 0), Vector3(0, 0, 14 if k % 2 else -14), Vector3(0.14, 0.2, 0.02))
 	for i in 5:
 		var edge := Vector3(_rng.randf_range(-0.5, 0.5) * size.x, 0.02, (0.5 if i % 2 else -0.5) * size.y)
+		if shape:
+			var round_ := _rng.randf() * TAU
+			edge = Vector3(sin(round_) * size.x, 0.04, cos(round_) * size.y) * 0.48 * MonkeyRoute.rim(shape, round_)
 		_add(body, _tube(0.0, 0.035, 0.34, 3), _paint(Color(0.24, 0.42, 0.2)), edge + Vector3.UP * 0.12, Vector3(_rng.randf_range(-25, 25), 0, _rng.randf_range(-25, 25)))
 	for i in 3:
 		var turn := _rng.randf() * TAU
-		_add(body, _stonework(i), rock, Vector3(sin(turn) * size.x * 0.5, -0.7 - i * 0.9, cos(turn) * size.y * 0.5), Vector3(0, _rng.randf() * 360.0, 0), Vector3.ONE * _rng.randf_range(0.35, 0.6))
+		_add(body, _stonework(i), rock, Vector3(sin(turn) * size.x * 0.38 * least, -1.0 - i * 0.9, cos(turn) * size.y * 0.38 * least), Vector3(0, _rng.randf() * 360.0, 0), Vector3.ONE * _rng.randf_range(0.35, 0.6))
 	if _now.tint in [1, 2]:
-		_add(body, _ball(), _paint(Color(0.2, 0.33, 0.17)), Vector3(size.x * 0.4, -0.05, size.y * 0.36), Vector3.ZERO, Vector3(0.8, 0.2, 0.6))
+		_add(body, _ball(), _paint(Color(0.2, 0.33, 0.17)), Vector3(size.x, 0, size.y) * 0.24 + Vector3.DOWN * 0.04, Vector3.ZERO, Vector3(0.8, 0.2, 0.6))
 
 
 ## A lotus leaf, wide as a table.
@@ -604,6 +860,7 @@ func _look_plank(body: Node3D, city: bool, size: Vector2) -> void:
 			_add(body, _box(), steel, Vector3(0, -0.42, (i - 3) * size.y / 7.0), Vector3(0, 45 if i % 2 else -45, 0), Vector3(0.1, 0.1, size.x * 1.3))
 		for side: float in [-1.0, 1.0]:
 			_add(body, _box(), _paint(Color(1.0, 0.25, 0.2), 1.8), Vector3(size.x * 0.46 * side, 0.05, size.y * 0.47), Vector3.ZERO, Vector3(0.12, 0.12, 0.12))
+			ground.foot(body, Vector3(0, -0.5, (size.y / 2.0 - 1.0) * side), Vector2(size.x * 0.9, 1.7))
 		return
 	_add(body, _box(), _wood_floor, Vector3(0, -0.09, 0), Vector3.ZERO, Vector3(size.x, 0.18, size.y))
 	var red := _paint(RED)
@@ -621,7 +878,8 @@ func _look_plank(body: Node3D, city: bool, size: Vector2) -> void:
 	for end: float in [-1.0, 1.0]:
 		_add(body, _tube(0.05, 0.07, 3.6, 5), red, Vector3(size.x / 2.0 + 0.75, 1.1, size.y * 0.5 * end))
 	for end: float in [-1.0, 1.0]:
-		_add(body, _tube(0.22, 0.3, 14.0, 7), _paint(Color(0.2, 0.14, 0.11)), Vector3(0, -7.2, size.y * 0.4 * end))
+		_add(body, _box(), red, Vector3(size.x / 4.0 + 0.42, -0.42, size.y * 0.5 * end), Vector3.ZERO, Vector3(size.x / 2.0 + 0.9, 0.16, 0.16))  # holds up the lanterns
+		ground.foot(body, Vector3(0, -0.3, (size.y / 2.0 - 0.95) * end), Vector2(size.x * 0.95, 1.7))
 
 
 func _look_drum(body: Node3D, city: bool, wide: float, push: float, flies: bool) -> void:
@@ -693,6 +951,7 @@ func thump(where: Vector3) -> void:
 
 
 func _look_eave(body: Node3D, city: bool, wide: float, shape: String) -> void:
+	ground.bracket(body, city, 1.75)
 	if city:  # an advertisement, seen from above
 		var color := _neon
 		if shape:  # a bottle cap, or a badge
@@ -756,7 +1015,7 @@ func _look_board(body: Node3D, plat: Dictionary, hoist: bool) -> void:
 		for z: float in [-1.0, 1.0]:
 			var foot := Vector3((half.x + 0.12) * x, 0, half.y * 0.8 * z)
 			var up: bool = signf(plat.at.x) == x or absf(plat.at.x) < 0.1 and size.x > 4.0
-			_cane(body, foot + Vector3.DOWN * 15.0, foot + Vector3.UP * (2.6 if up else -0.05), 1.15)
+			_cane(body, Vector3(foot.x, ground.roof_at(_now, plat.at.z + foot.z) - plat.at.y - 0.1, foot.z), foot + Vector3.UP * (2.6 if up else -0.05), 1.15)
 			_knot(body, foot + Vector3.DOWN * 0.2)
 	for y: float in [-2.2, -4.6]:
 		_cane(body, Vector3(-half.x - 0.4, y, half.y * 0.8), Vector3(half.x + 0.4, y, half.y * 0.8))
@@ -772,22 +1031,17 @@ func _look_board(body: Node3D, plat: Dictionary, hoist: bool) -> void:
 ## The frame round it all, with cloth on it against the dust, and the pulleys.
 func _make_scaffold(node: Node3D, piece: Dictionary) -> void:
 	var plats: Array = piece.plats
-	var end: float = plats[-1].at.z - plats[-1].size.y / 2.0
-	var bays := maxi(3, roundi(-end / 3.2))
-	var step := end / bays
+	var frame := ground.roofs(piece)
+	var bays: int = frame.bays
+	var step: float = frame.step
+	var heights: Array[float] = frame.heights
+	ground.under_scaffold(node, piece)
 	var cloth_side := 1.0 if int(piece.luck) % 2 else -1.0
 	var cloth := _paint(Color(0.1, 0.5, 0.28) if piece.neon else Color(0.72, 0.64, 0.46), 0.12 if piece.neon else 0.03)
-	var heights: Array[float] = []
-	for i in bays + 1:  # it steps up along with the boards
-		var high := 0.0
-		for plat: Dictionary in plats:
-			if plat.at.z > step * i - 2.0:
-				high = maxf(high, plat.at.y + plat.get("high", 0.0))
-		heights.append(high)
 	for side: float in [-1.0, 1.0]:
 		for i in bays + 1:
 			var foot := Vector3(3.7 * side, heights[i], step * i)
-			_cane(node, foot + Vector3.DOWN * 17.0, foot + Vector3.UP * _rng.randf_range(3.6, 4.6), 1.35)
+			_cane(node, foot + Vector3.DOWN * (RoadGround.ROOF + 0.1), foot + Vector3.UP * _rng.randf_range(3.6, 4.6), 1.35)
 			if i == bays:
 				break
 			var next := Vector3(3.7 * side, heights[i], step * (i + 1))
@@ -822,8 +1076,9 @@ func _make_scaffold(node: Node3D, piece: Dictionary) -> void:
 func _make_deck(body: Node3D, piece: Dictionary, plat: Dictionary, wide: float) -> void:
 	var kind: String = plat.look
 	var shape: String = plat.get("shape", "")
-	var skin: Material = _streets[piece.floor] if piece.neon and kind != "spring" else _wood_floor if kind == "start" else _paving[piece.floor]
+	var skin: Material = _tarmac(kind != "boss") if piece.neon and kind != "spring" else _wood_floor if kind == "start" else _paving[piece.floor]
 	var thick := 1.2
+	var bays: Array[Vector2] = []
 	var parts: Array[Rect2] = [Rect2(-wide / 2.0, -wide / 2.0, wide, wide)]
 	if kind == "spring":  # all round the pool
 		var a := Vector2(POOL.x - POOL_HALF, POOL.z - POOL_HALF)
@@ -836,6 +1091,7 @@ func _make_deck(body: Node3D, piece: Dictionary, plat: Dictionary, wide: float) 
 			bay.collision_mask = 0
 			bay.position = Vector3((h + 1.4) * side, -0.01, _rng.randf_range(-2.5, 2.5))
 			body.add_child(bay)
+			bays.append(Vector2(bay.position.x, bay.position.z))
 			_solid(bay, "round", Vector2(6.4, 6.4), thick)
 			_add(bay, _prism("round"), skin, Vector3.ZERO, Vector3.ZERO, Vector3(6.4, thick, 6.4))
 			bay.set_meta("safe", MonkeyRoute.at(piece, plat.at + Vector3(0, 0.05, wide * 0.34)))
@@ -846,15 +1102,136 @@ func _make_deck(body: Node3D, piece: Dictionary, plat: Dictionary, wide: float) 
 	for part in parts:
 		var centre := part.get_center()
 		_slab(body, skin, Vector3(centre.x, 0, centre.y), Vector3(part.size.x, thick, part.size.y))
+	_kerb(body, _outline(shape, wide, bays), "wood" if skin == _wood_floor else "city" if piece.neon and kind != "spring" else "stone")
 	if piece.neon:
 		_add(body, _prism(shape), _round_glass if shape else _glass, Vector3(0, -thick, 0), Vector3.ZERO, Vector3(wide * 0.95, 22.0, wide * 0.95))
 	else:
 		var rock := _paint(Color(0.23, 0.25, 0.29))
-		_add(body, _tube(0.62, 0.34, 1.0, 9), rock, Vector3(0, -thick - 9.5, 0), Vector3(0, 20, 0), Vector3(wide, 20.0, wide))
+		var down := -thick
+		for i in 6:  # a cliff that gets thinner; never wider than the floor, or it looks like you can stand on it
+			var tall := 1.6 + i * 0.9
+			var part := 0.94 - i * 0.1 - 0.05 * (i % 2)
+			_add(body, _prism(shape), rock, Vector3(0, down, 0), Vector3.ZERO, Vector3(wide * part, tall + 0.4, wide * part))
+			down -= tall
 		for i in 14:
 			var turn := TAU * i / 14.0
-			var out := Vector3(sin(turn), 0, cos(turn)) * MonkeyRoute.rim(shape, turn) * wide * 0.48
-			_add(body, _stonework(i % 3), rock, out + Vector3.DOWN * _rng.randf_range(1.1, 2.0), Vector3(_rng.randf() * 90, _rng.randf() * 360, 0), Vector3.ONE * _rng.randf_range(0.8, 1.4))
+			var out := Vector3(sin(turn), 0, cos(turn)) * (MonkeyRoute.rim(shape, turn) * wide * 0.47 - 0.8)
+			_add(body, _stonework(i % 3), rock, out + Vector3.DOWN * _rng.randf_range(2.0, 3.4), Vector3(_rng.randf() * 90, _rng.randf() * 360, 0), Vector3.ONE * _rng.randf_range(0.8, 1.4))
+
+
+func _tarmac(lanes: bool) -> ShaderMaterial:
+	var key := "tarmac %s" % lanes
+	if not _mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/asphalt.gdshader")
+		m.set_shader_parameter("lanes", lanes)
+		_mats[key] = m
+	return _mats[key]
+
+
+## Once round a deck, and round the bays at the sides of it.
+func _outline(shape: String, wide: float, bays: Array[Vector2]) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var h := wide / 2.0
+	if shape:
+		for p in MonkeyRoute.corners(shape):
+			out.append(p * h)
+		return out
+	for side: float in [1.0, -1.0]:
+		out.append(Vector2(h, -h) * side)
+		for bay in bays:
+			if signf(bay.x) == side:
+				var from := acos((h - absf(bay.x)) / BAY)  # where the circle leaves the edge
+				for i in 17:
+					var turn := lerpf(-from, from, i / 16.0)
+					out.append(bay + Vector2(cos(turn), sin(turn)) * BAY * side)
+		out.append(Vector2(h, h) * side)
+	return out
+
+
+## A border of separate stones: you see where the floor ends, and it is as solid as it looks. Low on the inside, so you can
+## walk up on it from anywhere.
+func _kerb(body: Node3D, line: PackedVector2Array, kind: String) -> void:
+	var many := line.size()
+	var area := 0.0
+	for i in many:
+		area += line[i].cross(line[(i + 1) % many])
+	if area > 0.0:  # always the same way round, or the stones are inside out
+		line.reverse()
+		area = -area
+	# Four lines round the deck: outside, the top from there to there, and where it meets the floor
+	var rails: Array[PackedVector2Array] = []
+	for off: float in KERB_OFFS:
+		var rail := PackedVector2Array()
+		for i in many:
+			var a := (line[i] - line[(i - 1 + many) % many]).normalized()
+			var b := (line[(i + 1) % many] - line[i]).normalized()
+			var out_ := (a + b).normalized().orthogonal() * signf(area)  # away from the middle
+			if out_.dot(b.orthogonal() * signf(area)) < 0.0:
+				out_ = -out_
+			rail.append(line[i] - out_ * off / maxf(0.45, out_.dot(b.orthogonal() * signf(area))))
+		rails.append(rail)
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_smooth_group(-1)
+	var count := 0
+	for i in many:
+		var next := (i + 1) % many
+		var long := line[i].distance_to(line[next])
+		var hull := PackedVector3Array()
+		for end: int in [i, next]:
+			hull.append_array([_up(rails[0][end], -KERB_DEEP), _up(rails[0][end], KERB_HIGH), _up(rails[1][end], KERB_HIGH), _up(rails[2][end], 0.0), _up(rails[2][end], -KERB_DEEP)])
+		var solid := CollisionShape3D.new()
+		var stone := ConvexPolygonShape3D.new()
+		stone.points = hull
+		solid.shape = stone
+		body.add_child(solid)
+		var stones := maxi(1, roundi(long / (1.15 if kind == "city" else 2.6 if kind == "wood" else 0.95)))
+		for k in stones:
+			count += 1
+			var from := (k + 0.014) / stones
+			var to := (k + 0.986) / stones
+			var middle := line[i].lerp(line[next], (k + 0.5) / stones)
+			var color := Color(0.4, 0.41, 0.46)
+			var rough := 0.0
+			match kind:
+				"city":
+					if absf(middle.x) < 2.3 and absf(middle.y) > absf(middle.x):  # mind the step
+						color = Color(0.78, 0.58, 0.08)
+				"wood":
+					color = Color(0.27, 0.12, 0.08)
+				_:
+					color = Color(0.45, 0.46, 0.47)
+					rough = 0.022
+					if _rng.randf() < 0.22:
+						color = Color(0.3, 0.38, 0.27)
+			color *= _rng.randf_range(0.86, 1.12)
+			var top := KERB_HIGH + _rng.randf_range(-rough, rough)
+			var ends: Array[PackedVector3Array] = []
+			for part: float in [from, to]:
+				var ring := PackedVector3Array()
+				for spot: Array in [[0, -KERB_DEEP], [0, top - 0.03], [3, top], [1, top], [2, -0.01]]:
+					ring.append(_up(rails[spot[0]][i].lerp(rails[spot[0]][next], part), spot[1]))
+				ends.append(ring)
+			tool.set_color(color)
+			for q in 4:
+				_quad(tool, ends[0][q], ends[0][q + 1], ends[1][q + 1], ends[1][q])
+			for e in 2:  # its ends
+				var ring := ends[e]
+				_quad(tool, ring[0], ring[1], ring[2], ring[3], e == 0)
+				_quad(tool, ring[0], ring[3], ring[4], ring[4], e == 0)
+			_quad(tool, ends[1][0], ends[0][0], ends[0][0] - (ends[0][0] - ends[0][4]) * Vector3(1, 0, 1), ends[1][0] - (ends[1][0] - ends[1][4]) * Vector3(1, 0, 1))  # and under it
+	tool.generate_normals()
+	_add(body, tool.commit(), _skin("kerb"), Vector3.ZERO).name = "Kerb"
+
+
+func _up(at: Vector2, y: float) -> Vector3:
+	return Vector3(at.x, y, at.y)
+
+
+func _quad(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, turned := false) -> void:
+	for corner: Vector3 in ([a, c, b, a, d, c] if turned else [a, b, c, a, c, d]):
+		tool.add_vertex(corner)
 
 
 ## "top" is the middle of the top of it.
@@ -896,6 +1273,8 @@ func _dress_deck(node: Node3D, piece: Dictionary, leg: int) -> void:
 			_torii(deck, Vector3(0, 0, -half + 0.7), 1.0)
 			if piece.neon:
 				_zebra(deck, Vector3(0, 0, half * 0.2), 0.0, 8)
+				ground.cover(deck, Vector3(1.5, 0, -half * 0.3), 1, true)
+				ground.road_sign(deck, Vector3(-half + 0.8, 0, half * 0.55), 0.4, ["walk"])
 				_glow_light(deck, Vector3(-half * 0.4, 3.5, 0), Color(1.0, 0.5, 0.75), 2.4, 9.0)
 			_ornament(deck, piece.neon, _corner(plat, -1, -1, 1.1), 0)
 			_monkey(deck, Vector3(-half + 1.1, 0.42, 0.6), "sit", "hat", -70.0, 1.25, true)
@@ -904,8 +1283,11 @@ func _dress_deck(node: Node3D, piece: Dictionary, leg: int) -> void:
 				_ornament(deck, piece.neon, _corner(plat, 1 if i % 2 else -1, 1 if i < 2 else -1, 1.2), i)
 			if piece.neon:
 				_zebra(deck, Vector3(0, 0, half - 2.4), 0.0, 6)
+				ground.street(deck, plat, half, leg)
 		"boss":
-			_boss_deck(deck, piece.neon, half, plat)
+			_boss_deck(deck, piece.neon, half, plat, road.bosses[leg] != "gasha")
+			if piece.neon:
+				ground.scramble(deck, plat, half, leg)
 			_monkey(camp, _corner(plat, -1, -1, 1.4) + Vector3(0, 0.45, 0.6), "sit", "hat", -120.0, 1.3, true)
 			_monkey(camp, _corner(plat, -1, -1, 1.4) + Vector3(1.3, 0.45, 0), "groom", "", -200.0, 1.0, true)
 			_light_up(camp, _corner(plat, 1, -1, 1.5))
@@ -1027,9 +1409,10 @@ func _monkey(parent: Node3D, at: Vector3, how: String, wears: String, yaw: float
 		rock.position.y = at.y - 0.3 * size
 
 
-func _boss_deck(deck: Node3D, city: bool, half: float, plat: Dictionary) -> void:
+func _boss_deck(deck: Node3D, city: bool, half: float, plat: Dictionary, gate: bool) -> void:
 	if not city:
-		_torii(deck, Vector3(0, 0, -half + 0.8), 1.7)
+		if gate:  # nothing in front of the skeleton
+			_torii(deck, Vector3(0, 0, -half + 0.8), 1.7)
 		for i in 4:
 			var at := _corner(plat, 1 if i % 2 else -1, 1 if i < 2 else -1, 1.1)
 			_add(deck, _tube(0.5, 0.3, 0.9, 8), _paint(Color(0.12, 0.12, 0.14)), at + Vector3.UP * 0.45)
@@ -1048,6 +1431,8 @@ func _boss_deck(deck: Node3D, city: bool, half: float, plat: Dictionary) -> void
 	for side: float in [-1.0, 1.0]:
 		var screen := _screen(deck, Vector3((half + 3.0) * side, 4.5, -half * 0.55), -58.0 * side, 1.0 + side)
 		screen.scale = Vector3.ONE * 1.35
+		_add(screen, _box(), _glass, Vector3(0, -8.6, -2.1), Vector3.ZERO, Vector3(6.4, 22.0, 3.8))  # the shop it hangs on
+		_add(screen, _box(), _paint(Color(0.14, 0.14, 0.18)), Vector3(0, 2.5, -2.1), Vector3.ZERO, Vector3(6.6, 0.3, 4.0))
 		_sign(deck, Vector3((_side(plat, half * 0.1) - 0.4) * side, 4.6, half * 0.1), -90.0 * side, WORDS[_rng.randi() % WORDS.size()], NEONS[_rng.randi() % 5], 0.85)
 		_add(deck, _tube(0.07, 0.09, 4.8, 6), _paint(Color(0.2, 0.2, 0.25)), Vector3((_side(plat, half * 0.1) - 0.25) * side, 2.4, half * 0.1))
 		_glow_light(deck, Vector3((half - 2.0) * side, 3.5, -half * 0.5), Color(1.0, 0.4, 0.75) if side < 0.0 else Color(0.35, 0.8, 1.0), 2.6, 10.0)
@@ -1058,7 +1443,7 @@ func _boss_deck(deck: Node3D, city: bool, half: float, plat: Dictionary) -> void
 
 ## Stripes across the way you walk. "way" turns the whole crossing.
 func _zebra(parent: Node3D, at: Vector3, way: float, count: int, thin := false) -> void:
-	var paint := _paint(Color(0.62, 0.64, 0.7), 0.12)
+	var paint := _skin("road_paint")
 	var turn := Basis(Vector3.UP, deg_to_rad(way))
 	for i in count:
 		_add(parent, _box(), paint, at + turn * Vector3((i - (count - 1) / 2.0) * 1.05, 0.008, 0), Vector3(0, way, 0), Vector3(0.5, 0.02, 1.9 if thin else 2.6))
@@ -1083,13 +1468,7 @@ func _make_trap(node: Node3D, piece: Dictionary, trap: Dictionary, leg: int) -> 
 	pivot.position = trap.at
 	node.add_child(pivot)
 	var iron := _paint(Color(0.16, 0.16, 0.19))
-	var foot: float = trap.at.y - 16.0
-	for side: float in [-1.0, 1.0]:  # what it hangs from
-		if piece.neon:
-			_add(node, _box(), _paint(Color(0.75, 0.42, 0.08)), Vector3(5.6 * side, (trap.at.y + foot) / 2.0, trap.at.z), Vector3.ZERO, Vector3(0.35, 16.4, 0.35))
-		else:
-			_add(node, _tube(0.17, 0.22, 16.4, 7), _paint(RED), Vector3(5.6 * side, (trap.at.y + foot) / 2.0, trap.at.z))
-	_add(node, _box(), _paint(Color(0.75, 0.42, 0.08)) if piece.neon else _paint(RED), trap.at + Vector3.UP * 0.15, Vector3.ZERO, Vector3(12.2, 0.32, 0.36))
+	ground.gallows(node, trap.at)
 	if piece.neon:  # a wrecking ball
 		_add(pivot, _tube(0.05, 0.05, 1.0, 5), iron, Vector3(0, -trap.long / 2.0, 0), Vector3.ZERO, Vector3(1, trap.long, 1))
 		_add(pivot, _ball(), _paint(Color(0.2, 0.2, 0.24)), Vector3(0, -trap.long, 0), Vector3.ZERO, Vector3.ONE * trap.wide * 1.5)
@@ -1112,6 +1491,28 @@ func struck(chest: Vector3, clock: float) -> Vector3:
 	for i in range(_from, _to + 1):
 		for one: Dictionary in _traps[i]:
 			var trap: Dictionary = one.trap
+			if trap.has("flyers"):
+				var hit := rides.hit_by_flyer(one, chest, clock)
+				if hit != Vector3.ZERO:
+					return hit
+				continue
+			if trap.has("signs") or trap.has("balls"):
+				var there := Basis(Vector3.UP, one.piece.yaw)
+				var spot: Vector3 = (chest - one.piece.at) * there
+				var force := rides.hit_by_sign(trap, spot, clock) if trap.has("signs") else rides.hit_by_ball(trap, spot, clock)
+				if force != Vector3.ZERO:
+					return there * force
+				continue
+			if trap.has("rolls"):
+				for row in MonkeyRoute.rolls(trap, clock):
+					if row.along < 0.6 or row.along > trap.long - 1.5:
+						continue
+					var here := MonkeyRoute.on_line(one.piece.line, row.along)
+					var turned := Basis(Vector3.UP, one.piece.yaw + here.turn)
+					var off: Vector3 = (chest - MonkeyRoute.at(one.piece, here.at)) * turned
+					if absf(off.z) < 0.5 and off.y > 0.0 and off.y < 1.6 and row.lanes.any(func(lane: int) -> bool: return absf(off.x - lane * LANE) < 0.6 or off.x * lane > LANE):
+						return turned * Vector3(0, 4.5, 7.0)
+				continue
 			if trap.has("stab"):
 				var now := MonkeyRoute.stab(trap, clock)
 				var gap: Vector3 = (chest - MonkeyRoute.at(one.piece, now.at))
@@ -1129,10 +1530,13 @@ func struck(chest: Vector3, clock: float) -> Vector3:
 
 ## Everything goes by the same clock, on every machine.
 func move(clock: float, delta: float) -> void:
+	rides.move(clock)
 	for i in range(_from, _to + 1):
 		for one: Dictionary in _moving[i]:
 			var plat: Dictionary = one.plat
-			if plat.has("blinks"):
+			if plat.has("oneway"):
+				rides.let_through(one)
+			elif plat.has("blinks"):
 				var there := MonkeyRoute.there(plat, clock)
 				one.solid.disabled = there == 0.0
 				var state := 2.0 if there == 0.0 else 0.0
@@ -1145,12 +1549,22 @@ func move(clock: float, delta: float) -> void:
 				_sink(one, delta)
 			else:
 				one.body.position = MonkeyRoute.where(plat, clock)
+				if plat.has("lift"):
+					rides.swim(one, clock)
 				if one.rope:  # as long as it has to be to reach the pulley
 					var reach: float = plat.at.y + plat.high + HOIST - one.body.position.y - 2.3
 					one.rope.scale.y = reach
 					one.rope.position.y = 2.3 + reach / 2.0
 		for one: Dictionary in _traps[i]:
-			if one.trap.has("stab"):
+			if one.trap.has("rolls"):
+				_roll(one, clock)
+			elif one.trap.has("flyers"):
+				rides.fly(one, clock)
+			elif one.trap.has("balls"):
+				rides.roll_balls(one, clock)
+			elif one.trap.has("signs"):
+				pass  # those hang still; it is you that moves
+			elif one.trap.has("stab"):
 				_poke(one, clock)
 			else:
 				one.node.rotation.z = swings(one.trap, clock)
@@ -1293,7 +1707,9 @@ func _make_streams(node: Node3D, piece: Dictionary) -> void:
 				_add(node, _box(), _wood, top + Vector3(0, -0.12, -1.6), Vector3(4, 0, 0), Vector3(1.1, 0.12, 4.2))
 				for edge: float in [-0.5, 0.5]:
 					_add(node, _box(), _dark_wood, top + Vector3(edge, 0.08, -1.6), Vector3(4, 0, 0), Vector3(0.1, 0.32, 4.2))
-				_add(node, _box(), _paint(RED), top + Vector3(0, -10.0, -2.6), Vector3.ZERO, Vector3(0.3, 19.6, 0.3))
+				for z: float in [-3.2, 0.2]:  # braced against the bearing of the wheel
+					ground.strut(node, hub + Vector3(2.7 * side, 0.6, -0.5), top + Vector3(0, -0.15, z), 0.11, _paint(RED))
+				_add(node, _box(), _paint(RED), top + Vector3(0, -0.22, -3.2), Vector3(4, 0, 0), Vector3(1.4, 0.14, 0.2))
 				_waterfall(node, top + Vector3(0, 0.05, -3.4), top + Vector3(0, -0.02, 0.5), 0.42, 13.0)
 
 
@@ -1379,7 +1795,7 @@ func _make_hub(node: Node3D, piece: Dictionary, leg: int) -> void:
 			_add(rim, _box(), _wood, out, Vector3(-rad_to_deg(turn), 0, 0), Vector3(0.16, 0.3, reach * 0.54))
 			if i % 2 == 0:
 				_add(rim, _box(), _dark_wood, out / 2.0, Vector3(-rad_to_deg(turn) + 90.0, 0, 0), Vector3(0.12, 0.2, reach))
-		_add(node, _box(), _paint(RED), hub + Vector3(2.35 * side, -8.0, 0), Vector3.ZERO, Vector3(0.4, 17.0, 0.6))
+		ground.bearing(node, hub, side)
 	_add(node, _tube(0.26, 0.26, 5.2, 9), _dark_wood, hub, Vector3(0, 0, 90))
 	_glow_light(node, hub + Vector3(0, 1.0, 5.6), Color(1.0, 0.65, 0.35), 2.4, 9.0)
 
@@ -1618,13 +2034,239 @@ func _gate(node: Node3D, piece: Dictionary) -> void:
 		var color: Color = NEONS[_rng.randi() % NEONS.size()]
 		var side := 1.0 if _rng.randf() < 0.5 else -1.0
 		var at := Vector3((wide / 2.0 + 0.7) * side, 0, -0.9)
-		_add(node, _tube(0.09, 0.12, 9.0, 6), _paint(Color(0.2, 0.2, 0.25)), at + Vector3.DOWN * 0.3)
+		ground.foot(node, at + Vector3.DOWN * 0.3, Vector2(1.2, 1.2))
+		_add(node, _tube(0.09, 0.12, 4.6, 6), _paint(Color(0.2, 0.2, 0.25)), at + Vector3.UP * 1.95)
 		_sign(node, at + Vector3(0, 4.3, 0.15), 0.0, WORDS[_rng.randi() % WORDS.size()], color, 0.8)
 		_glow_light(node, at + Vector3(-side, 2.6, 1.2), color, 2.2, 8.0)
 		return
 	var at := Vector3(wide / 2.0 + 0.4, -0.4, -0.9)
 	_add(node, _tube(0.75, 0.45, 9.0, 7), _paint(Color(0.24, 0.26, 0.3)), at + Vector3.DOWN * 4.5)
 	_stone_lantern(node, at, true)
+
+
+# --- A thousand gates ---
+
+const GATES := 1000  # really
+const LANE := 0.92  # between two fox fires in a row
+const DEPTH := 0.6  # how far their posts are in the ground
+
+
+## One gate, all in one, so a thousand of them cost next to nothing.
+func _gate_mesh(neon_: bool, deep: float) -> Mesh:
+	var key := "gate %s %s" % [_now.tint if neon_ else -1, deep]
+	if _shapes.has(key):
+		return _shapes[key]
+	var red := ShaderMaterial.new()
+	red.shader = preload("res://shaders/gates.gdshader")
+	if neon_:
+		red.set_shader_parameter("neon", 1.0)
+		red.set_shader_parameter("color", _neon)
+		red.set_shader_parameter("other", NEONS[(_now.tint + 1) % NEONS.size()])
+	var paint := SurfaceTool.new()
+	paint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ink := SurfaceTool.new()
+	ink.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var put := func(tool: SurfaceTool, mesh: Mesh, at: Vector3, tilt: float, size: Vector3) -> void:
+		tool.append_from(mesh, 0, Transform3D(Basis(Vector3.BACK, deg_to_rad(tilt)).scaled_local(size), at))
+	for side: float in [-1.0, 1.0]:
+		put.call(paint, _tube(0.13, 0.16, 3.6, 6), Vector3(1.75 * side, 1.8, 0), 1.5 * side, Vector3.ONE)
+		put.call(paint, _tube(0.16, 0.2, deep, 5), Vector3(1.8 * side, -deep / 2.0, 0), 0.0, Vector3.ONE)
+		put.call(ink, _tube(0.21, 0.23, 0.45, 6), Vector3(1.79 * side, 0.1, 0), 0.0, Vector3.ONE)
+		put.call(paint, _box(), Vector3(1.15 * side, 3.68, 0), 4.0 * side, Vector3(2.35, 0.2, 0.26))
+		put.call(ink, _box(), Vector3(1.18 * side, 3.84, 0), 4.0 * side, Vector3(2.5, 0.13, 0.36))
+	put.call(paint, _box(), Vector3(0, 3.05, 0), 0.0, Vector3(3.9, 0.18, 0.15))
+	put.call(ink, _box(), Vector3(0, 3.36, 0), 0.0, Vector3(0.24, 0.45, 0.17))
+	var mesh := paint.commit()
+	ink.commit(mesh)
+	mesh.surface_set_material(0, red)
+	mesh.surface_set_material(1, _paint(Color(0.07, 0.06, 0.08)))
+	_shapes[key] = mesh
+	return mesh
+
+
+func _make_gates(node: Node3D, piece: Dictionary) -> void:
+	var dense := _rng.randf_range(0.5, 0.72)
+	var long: float = piece.line[-1].along
+	var left := GATES
+	# where somebody took a few away and you can look out over the city
+	var holes: Array[float] = [long * _rng.randf_range(0.22, 0.42), long * _rng.randf_range(0.58, 0.8)]
+	var some := []
+	var along := 0.3
+	while along < long - 0.2:
+		var firm := false  # nothing stands in the gaps
+		for i in range(0, piece.line.size(), 2):
+			firm = firm or along > piece.line[i].along + 0.3 and along < piece.line[i + 1].along - 0.3
+		if firm and absf(along - holes[0]) > 1.7 and absf(along - holes[1]) > 1.7:
+			var here := MonkeyRoute.on_line(piece.line, along)
+			some.append(_one_gate(here.at + Vector3.DOWN * 0.05, here.turn, _rng.randf_range(0.97, 1.09), along))
+		along += dense * _rng.randf_range(0.9, 1.1)
+	_row_of_gates(node, some, piece.neon)
+	left -= some.size()
+	# the rest of them go round and round the hills of the foxes, one on each side
+	var side := 1.0 if _rng.randf() < 0.5 else -1.0
+	var first := roundi(left * _rng.randf_range(0.42, 0.58))
+	for many: int in [first, left - first]:
+		_fox_hill(node, piece, side, many)
+		side = -side
+	for x: float in [-1.0, 1.0]:  # they sit there and judge you
+		_kitsune(node, Vector3(2.75 * x, 0.0, -1.1), -0.35 * x, piece.neon)
+	for part: float in [0.2, 0.5, 0.8]:
+		var here := MonkeyRoute.on_line(piece.line, long * part)
+		_glow_light(node, here.at + Vector3.UP * 2.7, _neon if piece.neon else Color(1.0, 0.6, 0.28), 2.2, 8.0)
+
+
+func _one_gate(at: Vector3, turn: float, size: float, along: float) -> Array:
+	var basis_ := Basis(Vector3.UP, turn) * Basis(Vector3.BACK, _rng.randf_range(-0.02, 0.02))
+	return [Transform3D(basis_.scaled_local(Vector3.ONE * size), at), Color(along, _rng.randf(), 0, 0)]
+
+
+func _row_of_gates(node: Node3D, some: Array, neon_: bool, deep := DEPTH) -> void:
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.use_custom_data = true
+	many.mesh = _gate_mesh(neon_, deep)
+	many.instance_count = some.size()
+	for i in some.size():
+		many.set_instance_transform(i, some[i][0])
+		many.set_instance_custom_data(i, some[i][1])
+	var row := MultiMeshInstance3D.new()
+	row.name = "Gates"
+	row.multimesh = many
+	row.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(row, true)
+
+
+## A hill (or something an architect dreamt) with a path of gates winding up to the shrine on top.
+func _fox_hill(node: Node3D, piece: Dictionary, side: float, many: int) -> void:
+	var tall := many * 0.045
+	var foot := 14.5
+	var top := 4.0
+	var spot := Vector3.ZERO
+	for tries in 14:
+		spot = Vector3(side * (32.0 + tries * 5.0), -9.0, piece.line[-1].at.z * _rng.randf_range(0.35, 0.75))
+		var there := MonkeyRoute.at(piece, spot)
+		var least := INF
+		for point in _track:
+			least = minf(least, Vector2(point.x - there.x, point.z - there.z).length())
+		if least > foot + 11.0:
+			break
+	var skin: Material = _round_glass if piece.neon else _paint(Color(0.1, 0.17, 0.15))
+	_add(node, _tube(top, foot, tall, 13), skin, spot + Vector3.UP * tall / 2.0)
+	_add(node, _tube(foot, foot * 1.5, 26.0, 13), skin, spot + Vector3.DOWN * 13.0)
+	var some := []
+	var angle := _rng.randf() * TAU
+	var way := 1.0 if _rng.randf() < 0.5 else -1.0
+	for i in many:
+		var part := float(i) / many
+		var out := lerpf(foot, top, part) + 0.4
+		angle += way * _stride(foot, top, many) / out
+		some.append(_one_gate(spot + Vector3(sin(angle) * out, tall * part, cos(angle) * out), angle + PI / 2.0, 0.8, i * 0.5))
+	_row_of_gates(node, some, piece.neon, 1.4)
+	var peak := spot + Vector3.UP * tall
+	if piece.neon:
+		_add(node, _tube(1.4, 1.4, 4.0, 8), _paint(_neon, 1.4), peak + Vector3.UP * 2.0)
+		return
+	_add(node, _box(), _paint(Color(0.85, 0.8, 0.7)), peak + Vector3.UP * 1.3, Vector3.ZERO, Vector3(3.6, 2.6, 3.0))
+	_add(node, _box(), _paint(Color(1.0, 0.68, 0.32), 1.5), peak + Vector3.UP * 1.3, Vector3.ZERO, Vector3(1.4, 1.5, 3.1))
+	_add(node, _tube(0.3, 3.7, 1.7, 4), _paint(Color(0.12, 0.13, 0.18)), peak + Vector3.UP * 3.4, Vector3(0, 45, 0))
+	for i in 26:  # cedars between the turns of the path
+		var part := _rng.randf_range(0.0, 0.85)
+		var around := _rng.randf() * TAU
+		var out := lerpf(foot, top, part) - 0.4
+		var big := _rng.randf_range(0.8, 1.5)
+		_add(node, _tube(0.0, 1.1, 4.0, 6), _paint(Color(0.09, 0.2, 0.15)), spot + Vector3(sin(around) * out, tall * part + 1.7 * big, cos(around) * out), Vector3.ZERO, Vector3.ONE * big)
+
+
+## How far apart they stand on a hill, so that they go round five times.
+func _stride(foot: float, top: float, many: int) -> float:
+	return TAU * 5.0 * (foot + top) / 2.0 / many
+
+
+func _look_path(body: Node3D, city: bool, size: Vector2) -> void:
+	_add(body, _box(), _streets[_now.floor] if city else _paving[_now.floor], Vector3(0, -0.15, 0), Vector3.ZERO, Vector3(size.x, 0.3, size.y))
+	ground.causeway(body, size)
+	for side: float in [-1.0, 1.0]:
+		if city:
+			_add(body, _box(), _paint(_neon, 1.5), Vector3(size.x / 2.0 * side, -0.02, 0), Vector3.ZERO, Vector3(0.05, 0.07, size.y))
+		if not city:  # what is left of a step, and what grows there
+			for i in 3:
+				_add(body, _tube(0.0, 0.04, 0.4, 3), _paint(Color(0.24, 0.42, 0.2)), Vector3(_rng.randf_range(-0.5, 0.5) * size.x, 0.15, size.y / 2.0 * side), Vector3(_rng.randf_range(-25, 25), 0, _rng.randf_range(-25, 25)))
+				_add(body, _box(), _paint(_rock), Vector3(_rng.randf_range(-0.45, 0.45) * size.x, -0.4, size.y / 2.0 * side), Vector3(_rng.randf_range(-9, 9), _rng.randf_range(-30, 30), 0), Vector3(0.5, 0.4, 0.4))
+
+
+## A stone fox with a red bib, on its own pillar.
+func _kitsune(node: Node3D, at: Vector3, turn: float, city: bool) -> void:
+	var stone := _paint(_neon, 0.9) if city else _paint(Color(0.62, 0.62, 0.6))
+	var dark := _paint(Color(0.12, 0.12, 0.17)) if city else _paint(Color(0.32, 0.33, 0.36))
+	ground.foot(node, at, Vector2(1.35, 1.35))
+	var fox := Node3D.new()
+	fox.position = at
+	fox.rotation.y = turn
+	node.add_child(fox)
+	_add(fox, _box(), dark, Vector3(0, 0.25, 0), Vector3.ZERO, Vector3(0.8, 0.5, 1.0))
+	_add(fox, _tube(0.15, 0.34, 0.95, 7), stone, Vector3(0, 0.95, 0.05), Vector3(8, 0, 0))
+	for side: float in [-1.0, 1.0]:
+		_add(fox, _tube(0.07, 0.08, 0.7, 5), stone, Vector3(0.13 * side, 0.82, 0.3))
+		_add(fox, _tube(0.0, 0.1, 0.34, 4), stone, Vector3(0.14 * side, 1.86, 0.08), Vector3(0, 0, -8 * side))
+		_add(fox, _box(), _paint(Color(0.05, 0.04, 0.05)), Vector3(0.1 * side, 1.6, 0.31), Vector3(0, 0, 24 * side), Vector3(0.1, 0.03, 0.03))
+	_add(fox, _ball(), stone, Vector3(0, 1.57, 0.14), Vector3.ZERO, Vector3(0.42, 0.38, 0.4))
+	_add(fox, _tube(0.03, 0.12, 0.34, 6), stone, Vector3(0, 1.5, 0.42), Vector3(90, 0, 0))
+	_add(fox, _tube(0.24, 0.3, 0.3, 8), _paint(Color(0.7, 0.07, 0.06)), Vector3(0, 1.25, 0.12), Vector3(10, 0, 0))
+	_add(fox, _tube(0.05, 0.2, 1.2, 6), stone, Vector3(0, 1.15, -0.42), Vector3(-14, 0, 0))
+	_collider(node, _tube_shape(0.45, 2.0), at + Vector3.UP * 1.0)
+
+
+## Rows of little fire foxes, as many as can be under way at once.
+func _make_fires(node: Node3D, piece: Dictionary, trap: Dictionary, leg: int) -> void:
+	var rows := []
+	var cold := SpellLooks._flame(0.8)
+	cold.set_shader_parameter("fox", 1.0)
+	var glow := Color(0.35, 0.65, 1.0)
+	var bone := _paint(Color(0.95, 0.95, 1.0), 0.7)
+	var ink := _paint(Color(0.6, 0.03, 0.05))
+	for i in ceili(trap.long / (trap.speed * trap.every)) + 1:
+		var row := Node3D.new()
+		node.add_child(row)
+		var foxes := []
+		for lane in 3:
+			var fox := Node3D.new()
+			fox.position = Vector3((lane - 1) * LANE, 0.42, 0)
+			row.add_child(fox)
+			var fire := _add(fox, _ball(), cold, Vector3.ZERO, Vector3(0, 180, 0), Vector3.ONE * 0.82)
+			fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_add(fox, _ball(), bone, Vector3(0, 0.02, 0.24), Vector3.ZERO, Vector3(0.44, 0.4, 0.26))  # the mask
+			_add(fox, _tube(0.02, 0.1, 0.24, 6), bone, Vector3(0, -0.05, 0.42), Vector3(90, 0, 0))
+			for side: float in [-1.0, 1.0]:
+				_add(fox, _tube(0.0, 0.1, 0.32, 4), bone, Vector3(0.14 * side, 0.27, 0.2), Vector3(0, 0, -14 * side))
+				_add(fox, _box(), ink, Vector3(0.1 * side, 0.06, 0.37), Vector3(0, 0, 26 * side), Vector3(0.12, 0.035, 0.04))
+			foxes.append(fox)
+		var lamp := _glow_light(row, Vector3(0, 0.9, 0.3), glow, 2.6, 6.5)
+		rows.append({"node": row, "foxes": foxes, "lamp": lamp})
+	_traps[leg].append({"node": node, "trap": trap, "piece": piece, "rows": rows})
+
+
+func _roll(one: Dictionary, clock: float) -> void:
+	var now := MonkeyRoute.rolls(one.trap, clock)
+	var camera := get_viewport().get_camera_3d()
+	for i in one.rows.size():
+		var row: Dictionary = one.rows[i]
+		row.node.visible = i < now.size()
+		if i >= now.size():
+			continue
+		var n: float = now[i].n
+		var along: float = now[i].along
+		var here := MonkeyRoute.on_line(one.piece.line, along)
+		row.node.position = here.at
+		row.node.rotation.y = here.turn
+		row.node.scale = Vector3.ONE * maxf(0.01, smoothstep(0.0, 2.0, one.trap.long - along) * smoothstep(0.0, 1.2, along))
+		for lane in 3:
+			var fox: Node3D = row.foxes[lane]
+			fox.visible = lane - 1 in now[i].lanes
+			fox.position.y = 0.42 + 0.1 * absf(sin(along * 2.1 + lane))
+			fox.rotation.z = 0.16 * sin(along * 2.1 + lane)
+		if camera and along > 2.0 and one.trap.long - along > 2.0 and row.node.global_position.distance_to(camera.global_position) < 11.0 and _yipped.get(one.trap.phase, -1.0) < n:
+			_yipped[one.trap.phase] = n
+			_game.sounds.play_at("yip", row.node.global_position, -8.0)
 
 
 ## The world on both sides, wherever the road does not come.
@@ -1872,7 +2514,7 @@ func _screen(parent: Node3D, at: Vector3, turn: float, channel: float) -> Node3D
 
 func _make_signal(node: Node3D, at: Vector3, phase: float, leg: int) -> void:
 	var iron := _paint(Color(0.16, 0.16, 0.2))
-	_add(node, _tube(0.07, 0.09, 6.0, 6), iron, at + Vector3.UP * 0.2)
+	_add(node, _tube(0.07, 0.09, 3.5, 6), iron, at + Vector3.UP * 1.7)
 	_add(node, _box(), iron, at + Vector3(0, 2.9, 0), Vector3.ZERO, Vector3(0.5, 1.0, 0.3))
 	var one := {"phase": phase}
 	for lamp: Array in [["stop", 3.13, Color(1.0, 0.12, 0.08)], ["go", 2.67, Color(0.1, 1.0, 0.55)]]:
@@ -1905,14 +2547,7 @@ func _make_sky(root: Node3D) -> void:
 	_add(_sky, _cone(9.0, 85.0, 62.0, 15), far.call(fuji), Vector3(-30, -8, -205))
 	_add(_sky, _cone(8.6, 24.0, 14.6, 15), far.call(Color(0.62, 0.7, 0.86)), Vector3(-30, 16.6, -205), Vector3.ZERO, Vector3(1.03, 1, 1.03))
 	_sun = _add(_sky, _cone(15.0, 15.0, 0.2, 28), far.call(Color(1.3, 0.35, 0.14)), Vector3(26, -30, -190), Vector3(90, 0, 0))
-	_sky.add_child(_city)
-	var night := RandomNumberGenerator.new()
-	night.seed = 109
-	for i in 46:
-		var turn := TAU * i / 46.0 + night.randf_range(-0.05, 0.05)
-		var out := night.randf_range(95.0, 135.0)
-		var tall := night.randf_range(24.0, 62.0)
-		_add(_city, BoxMesh.new(), _glass, Vector3(sin(turn) * out, tall / 2.0 - 34.0, cos(turn) * out), Vector3(0, rad_to_deg(turn), 0), Vector3(night.randf_range(8, 15), tall, 8)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sky.scale = Vector3.ONE * 5.0  # behind the last of the city
 	for i in 3:
 		var layer := MeshInstance3D.new()
 		var sheet := PlaneMesh.new()
@@ -1920,7 +2555,7 @@ func _make_sky(root: Node3D) -> void:
 		layer.mesh = sheet
 		var haze := ShaderMaterial.new()
 		haze.shader = preload("res://shaders/mist.gdshader")
-		haze.set_shader_parameter("thick", [1.6, 0.75, 0.4][i])
+		haze.set_shader_parameter("thick", [0.9, 0.45, 0.2][i])
 		haze.set_shader_parameter("drift", [Vector2(0.3, 0.1), Vector2(-0.2, 0.25), Vector2(0.35, -0.2)][i])
 		haze.render_priority = i - 3
 		layer.material_override = haze
@@ -1971,9 +2606,6 @@ func _process(delta: float) -> void:
 	_low = lerpf(_low, _game.climb.foothold.y, 1.0 - exp(-delta * 1.2))
 	var at := camera.global_position
 	_sky.global_position = Vector3(at.x, _low, at.z)
-	_city.scale.y = maxf(0.02, _mood)
-	_city.visible = _mood > 0.02
-	_city.position.y = -30.0 * (1.0 - _mood)
 	_sun.position.y = lerpf(-34.0, 24.0, _dawn)
 	_petals.global_position = Vector3(at.x, _low + 8.0, at.z)
 	_petals.emitting = not neon
@@ -1993,6 +2625,8 @@ func _process(delta: float) -> void:
 	var sun: DirectionalLight3D = $Moon
 	sun.light_color = Color(0.62, 0.74, 1.0).lerp(Color(0.72, 0.6, 1.0), _mood).lerp(Color(1.0, 0.68, 0.42), _dawn)
 	sun.light_energy = lerpf(1.05, 0.6, _mood) + 0.8 * _dawn
+	for skin: ShaderMaterial in _hazy:
+		skin.set_shader_parameter("haze", rim.lerp(Color(1.0, 0.5, 0.28), _dawn))
 	for i in _mist.size():
-		_mist[i].global_position = Vector3(at.x, _low - [8.2, 6.6, 5.4][i], at.z)
+		_mist[i].global_position = Vector3(at.x, _low - [21.0, 15.5, 10.0][i], at.z)
 		(_mist[i].material_override as ShaderMaterial).set_shader_parameter("color", rim.lerp(Color(1.0, 0.6, 0.45), _dawn) * (0.75 + i * 0.15))

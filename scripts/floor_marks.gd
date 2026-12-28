@@ -4,7 +4,9 @@ extends Node3D
 ## fire, rocks or a coin as big as a table. Get off it in time. A wheel of fire turns round and round: jump. Everyone
 ## draws them for themselves; only the server says who was on one.
 
-const COLORS := {"fire": Color(0.25, 0.55, 1.0), "crack": Color(1.0, 0.35, 0.1), "coin": Color(1.0, 0.72, 0.2), "sweep": Color(0.45, 0.6, 1.0)}
+const COLORS := {"fire": Color(0.25, 0.55, 1.0), "crack": Color(1.0, 0.35, 0.1), "coin": Color(1.0, 0.72, 0.2), "sweep": Color(0.45, 0.6, 1.0),
+	"roll": Color(1.0, 0.16, 0.08), "bone": Color(0.55, 0.8, 1.0), "bones": Color(0.45, 0.75, 1.0), "doll": Color(1.0, 0.22, 0.12),
+	"jaw": Color(0.25, 1.0, 0.75), "boot": Color(1.0, 0.6, 0.25)}
 const LASTS := 0.22  # how long it can still catch you
 const FADES := 0.45
 const HIGH := 1.7  # not even in the air above it
@@ -90,7 +92,7 @@ func _physics_process(delta: float) -> void:
 		mark.node.visible = late > -mark.lead
 		mark.skin.set_shader_parameter("fill", clampf(1.0 + late / mark.lead, 0.0, 1.0))
 		mark.skin.set_shader_parameter("spent", clampf(late / FADES, 0.0, 1.0))
-		if not mark.out and late > (-0.5 if mark.kind == "coin" else 0.0):
+		if not mark.out and late > (-0.5 if mark.kind in ["coin", "doll", "bones", "boot"] else 0.0):
 			mark.out = true
 			_come_out(mark)
 		if late >= 0.0 and late < LASTS and mark.damage > 0.0 and multiplayer.is_server():
@@ -180,6 +182,10 @@ func _shape(what: String) -> Array:
 			"spike": _shapes[what] = [PestLook._cone(0.0, 0.34, 1.0, 5), PestLook._hide(Color(0.2, 0.17, 0.18), 1)]
 			"ember": _shapes[what] = [PestLook._cone(0.0, 0.2, 0.7, 5), Effects.glow(Color(1.0, 0.35, 0.08))]
 			"coin": _shapes[what] = [PestLook._cone(0.86, 0.9, 0.16, 14), PestLook._plain(Color(0.95, 0.64, 0.16), 0.35)]
+			"shaft": _shapes[what] = [PestLook._cone(0.13, 0.13, 1.7, 6), PestLook._hide(Color(0.84, 0.78, 0.64), 2)]
+			"knob": _shapes[what] = [PestLook._ball(), PestLook._hide(Color(0.84, 0.78, 0.64), 2)]
+			"doll": _shapes[what] = [PestLook._ball(), PestLook._hide(Color(0.78, 0.07, 0.05), 2)]
+			"face": _shapes[what] = [PestLook._ball(), PestLook._plain(Color(0.95, 0.84, 0.66), 0.25)]
 			"hole": _shapes[what] = [BoxMesh.new(), PestLook._plain(Color(0.25, 0.12, 0.04))]
 	return _shapes[what]
 
@@ -217,6 +223,36 @@ func _come_out(mark: Dictionary) -> void:
 			var tween := coin.create_tween()
 			tween.tween_property(coin, "position:y", 0.12, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			tween.tween_property(coin, "scale", Vector3(mark.size, 0.01, mark.size), 0.2).set_delay(0.22)
+		"bones":
+			var bone := Node3D.new()
+			node.add_child(bone)
+			_put(bone, "shaft", Vector3(0, 0.9, 0))
+			for k in 4:
+				_put(bone, "knob", Vector3(0.14 if k % 2 else -0.14, 0.08 if k < 2 else 1.75, 0)).scale = Vector3.ONE * 0.38
+			bone.scale = Vector3.ONE * 1.25
+			bone.position.y = 13.0
+			bone.rotation = Vector3(randf_range(-0.4, 0.4), randf() * TAU, randf_range(-0.4, 0.4))
+			var tween := bone.create_tween()
+			tween.tween_property(bone, "position:y", -0.3, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tween.tween_property(bone, "position:y", -3.0, 0.3).set_delay(0.45)
+		"doll":
+			var doll := Node3D.new()
+			node.add_child(doll)
+			_put(doll, "doll").scale = Vector3(1.15, 1.1, 1.1)
+			_put(doll, "face", Vector3(0, 0.12, -0.3)).scale = Vector3(0.7, 0.6, 0.6)
+			for side: float in [-0.15, 0.15]:
+				_put(doll, "hole", Vector3(side, 0.16, -0.58)).scale = Vector3(0.09, 0.09, 0.06)
+			doll.position.y = 11.0
+			doll.rotation = Vector3(randf_range(-0.5, 0.5), randf() * TAU, randf_range(-0.5, 0.5))
+			var tween := doll.create_tween()
+			tween.tween_property(doll, "position:y", 0.55, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tween.tween_property(doll, "scale", Vector3(1.5, 0.05, 1.5), 0.16).set_delay(0.18)
+		"boot":  # it had a good many of them in there
+			var boot := SerpentLook._boot(node, Vector3(0, 12.0, 0), 4.2)
+			boot.rotation = Vector3(randf_range(-0.6, 0.6), randf() * TAU, randf_range(-0.6, 0.6))
+			var tween := boot.create_tween()
+			tween.tween_property(boot, "position:y", 0.25, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tween.tween_property(boot, "scale", Vector3(4.6, 0.6, 4.6), 0.12).set_delay(0.1)
 		"fire", "crack":
 			var rock: bool = mark.kind == "crack"
 			var step := 0.8 if rock else 0.95
@@ -245,7 +281,7 @@ func _sound(kind: String, marks: Array, high: float, wait: float) -> void:
 		if m[5] == wait:
 			middle += Vector3(m[0], high, m[1])
 			many += 1
-	var sounds: Array = {"fire": ["fire_ring"], "crack": ["quake"], "coin": ["stomp", "coin"]}.get(kind, [])
+	var sounds: Array = {"fire": ["fire_ring"], "crack": ["quake"], "coin": ["stomp", "coin"], "doll": ["clunk"], "boot": ["clunk"], "bones": ["clunk"]}.get(kind, [])
 	# Bound to the first mark: if the boss dies before, so does the noise
 	var mark: Dictionary = _marks.filter(func(m: Dictionary) -> bool: return m.wait == wait and m.age == 0.0)[0]
 	(mark.node as Node3D).create_tween().tween_callback(func() -> void:

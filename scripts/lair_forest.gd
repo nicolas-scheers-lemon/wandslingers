@@ -1,6 +1,6 @@
 @tool
 class_name LairForest
-extends Arena
+extends LairTavern
 ## The forest behind the witch garden: a trail that loops past a circle of stones, a glade of giant
 ## mushrooms, a brook and a hollow tree. What moves in it is in woodland.gd.
 
@@ -41,7 +41,7 @@ static func from_line(where: Vector3, line: Array[Vector3]) -> float:
 
 
 func _is_open(where: Vector3, room := 0.0) -> bool:
-	return from_line(where, TRAIL) > 2.3 + room and from_line(where, BROOK) > 1.3 + room and where.distance_to(CIRCLE) > 5.8 + room and where.distance_to(GLADE) > 6.4 + room \
+	return from_line(where, TRAIL) > 2.3 + room and from_line(where, TAVERN_WAY) > 2.3 + room and from_line(where, CLIFF_WAY) > 2.3 + room and from_line(where, BROOK) > 1.3 + room and where.distance_to(CIRCLE) > 5.8 + room and where.distance_to(GLADE) > 6.4 + room \
 		and where.distance_to(POOL) > 2.8 + room and where.distance_to(HOLLOW) > 3.4 + room
 
 
@@ -60,6 +60,9 @@ func _plant_trees(root: Node3D) -> void:
 			continue
 		if where.z > -30.0 and where.x > -22.0 and where.x < 0.5:  # keep off the garden's fence
 			continue
+		if CLEARING.grow(1.8).has_point(Vector2(where.x, where.z)) or not inside and minf(from_line(where, TAVERN_WAY), from_line(where, CLIFF_WAY)) < 3.4 or where.z < -80.0:
+			continue
+		where.y = LairCliffs.rise(where.z)
 		var near := 2.5 if inside else 3.2
 		if spots.any(func(s: Vector3) -> bool: return s.distance_squared_to(where) < near * near):
 			continue
@@ -125,7 +128,7 @@ func _thicket(root: Node3D) -> void:
 	var bushes: Array[Transform3D] = []
 	var from := WOODS.position
 	var to := WOODS.end
-	for side: Array in [[Vector3(from.x, 0, from.y), Vector3(to.x, 0, from.y)], [Vector3(from.x, 0, from.y), Vector3(from.x, 0, to.y)], [Vector3(to.x, 0, from.y), Vector3(to.x, 0, to.y)],
+	for side: Array in [[Vector3(from.x, 0, from.y), Vector3(-2.0, 0, from.y)], [Vector3(2.0, 0, from.y), Vector3(to.x, 0, from.y)], [Vector3(from.x, 0, from.y), Vector3(from.x, 0, -60.6)], [Vector3(from.x, 0, -56.4), Vector3(from.x, 0, to.y)], [Vector3(to.x, 0, from.y), Vector3(to.x, 0, to.y)],
 			[Vector3(from.x, 0, to.y), Vector3(-21.0, 0, to.y)], [Vector3(-0.6, 0, to.y), Vector3(to.x, 0, to.y)]]:
 		var line: Vector3 = side[1] - side[0]
 		var shape := BoxShape3D.new()
@@ -168,7 +171,7 @@ func _undergrowth(root: Node3D) -> void:
 	var ferns: Array[Transform3D] = []
 	for i in 2600:
 		var where := Vector3(_rng.randf_range(WOODS.position.x, WOODS.end.x), 0, _rng.randf_range(WOODS.position.y, WOODS.end.y + 0.3))
-		if from_line(where, TRAIL) < 1.0 or from_line(where, BROOK) < 0.9 or where.distance_to(POOL) < 2.3:
+		if from_line(where, TRAIL) < 1.0 or from_line(where, TAVERN_WAY) < 1.0 or from_line(where, CLIFF_WAY) < 0.8 or from_line(where, BROOK) < 0.9 or where.distance_to(POOL) < 2.3:
 			continue
 		if i % 9 == 0 and _is_open(where, -0.4):
 			for k in 6:

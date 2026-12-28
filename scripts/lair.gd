@@ -61,6 +61,7 @@ var wardrobe: Array[OutfitStand] = []
 var mirror := SubViewport.new()  # what the mirror sees; the keeper turns it on when you are there
 var slates: Array[Label3D] = []  # where the shops chalk up your coins
 var worlds: Array[Node3D] = []  # the duel portal and its stone, once for each arena
+var rose: RoseWindow  # it knows where the portal leads as well
 var trophies: Array[Node3D] = []  # one place for each arena
 var altar_fire := Node3D.new()
 var _snuffed: Array[Light3D] = []  # lamps you cannot see from where you are
@@ -90,7 +91,11 @@ func _init() -> void:
 	rooms = [AABB(Vector3(-13.0, CELLAR - 2.0, -8.4), Vector3(26.4, 5.2 - CELLAR + 2.0, 27.2)), AABB(Vector3(GATE.x, -1, -9.4), Vector3(GATE.y - GATE.x, 3.8, 1.4)),
 		AABB(Vector3(-20.5, -1, -26.6), Vector3(19.6, 200, 17.8)), AABB(Vector3(1.0, -1, -18.8), Vector3(10.0, 5.4, 9.8)), AABB(Vector3(HOLE.x - 0.3, -1, -9.8), Vector3(HOLE.y - HOLE.x + 0.6, 4, 1.8)),
 		AABB(Vector3(-20.5, -1, -29.0), Vector3(19.6, 200, 2.8)), AABB(Vector3(WOODS.position.x + 0.8, -1, WOODS.position.y + 0.8), Vector3(WOODS.size.x - 1.6, 200, WOODS.size.y - 1.6)),
-		AABB(Vector3(-11.0, 5.0, -9.3), Vector3(22.0, 200, 18.6))]
+		AABB(Vector3(-11.0, 5.0, -9.3), Vector3(22.0, 200, 18.6)),
+		# The tower and the air round it, the tavern and the way to it, the cliffs and the jetty
+		AABB(Vector3(-23.0, -1, -10.6), Vector3(12.5, 200, 15.0)), AABB(CLEARING_FLOOR.position, CLEARING_FLOOR.size), AABB(Vector3(-36.5, -1, -60.2), Vector3(3.0, 200, 3.4)),
+		AABB(Vector3(-1.6, -1, -68.0), Vector3(3.2, 200, 4.0)), DOWNS, AABB(Vector3(JETTY.x - 1.05, -2, JETTY.z + 0.1), Vector3(2.1, 200, 22.0)),
+		AABB(SKERRY - Vector3(16, 6, 16), Vector3(32, 200, 32))]
 	walkable = AABB(Vector3(-23, CELLAR - 0.5, -8.4), Vector3(46, 5.5 - CELLAR, 31.4))  # the dummies stay in
 	floor_y = CELLAR
 	spawns = [Vector3(0, 0, 2.6)]
@@ -141,6 +146,7 @@ func _build(root: Node3D) -> void:
 	_ways_out(root)
 	_shop(root)
 	_rack(root)
+	_over_the_stairs(root)
 	_cave(root)
 	_altar(root)
 	_furniture(root)
@@ -281,6 +287,8 @@ func show_trophies(wins: Dictionary) -> void:
 func show_world(index: int) -> void:
 	for i in worlds.size():
 		worlds[i].visible = i == index
+	if rose:
+		rose.show_world(index, WORLDS[index])
 
 
 static func portal_color(to: String, world: int) -> Color:
@@ -499,6 +507,43 @@ func _mirror(root: Node3D, where: Vector3) -> void:
 	root.add_child(glass)
 
 
+## The wall over the stairwell: stained glass in a ring of stones, and candles in the wall on both sides.
+func _over_the_stairs(root: Node3D) -> void:
+	var middle := Vector3(9.93, 3.05, 2.9)
+	rose = RoseWindow.new(WORLDS)
+	rose.position = middle
+	rose.rotation_degrees.y = -90.0
+	root.add_child(rose)
+	rose.show_world(0, WORLDS[0])
+	var luck := RandomNumberGenerator.new()  # its own, or the rocks outside would move
+	luck.seed = 8
+	var stones: Array[Material] = [_material(Color(0.4, 0.37, 0.46)), _material(Color(0.33, 0.3, 0.4)), _material(Color(0.46, 0.42, 0.48))]
+	for i in 20:
+		var around := TAU * i / 20.0
+		_add(root, BoxMesh.new(), stones[luck.randi() % 3], middle + Vector3(-0.06, cos(around) * 2.03, sin(around) * 2.03),
+				Vector3(rad_to_deg(around) + luck.randf_range(-3, 3), 0, 0), Vector3(0.3 + luck.randf() * 0.1, 0.36, 0.61))
+	var wax := _material(Color(0.86, 0.78, 0.62))
+	var soot := _material(Color(0.05, 0.04, 0.06))
+	for z: float in [-0.35, 6.3]:
+		_add(root, BoxMesh.new(), soot, Vector3(9.97, 2.6, z), Vector3.ZERO, Vector3(0.08, 1.5, 0.95))
+		_add(root, _cone(0.475, 0.475, 0.08, 12), soot, Vector3(9.97, 3.35, z), Vector3(0, 0, 90))
+		_add(root, BoxMesh.new(), stones[0], Vector3(9.82, 1.8, z), Vector3.ZERO, Vector3(0.5, 0.16, 1.25))
+		for i in 7:
+			var around := PI * (i - 3) / 6.0
+			_add(root, BoxMesh.new(), stones[i % 3], Vector3(9.94, 3.35 + cos(around) * 0.58, z + sin(around) * 0.58), Vector3(rad_to_deg(around), 0, 0), Vector3(0.22, 0.22, 0.33))
+		for side: float in [-0.58, 0.58]:
+			for i in 4:
+				_add(root, BoxMesh.new(), stones[(i + 1) % 3], Vector3(9.94, 2.05 + i * 0.36, z + side), Vector3.ZERO, Vector3(0.22, 0.34, 0.2 + 0.07 * (i % 2)))
+		for i in 6:
+			var tall := luck.randf_range(0.18, 0.7)
+			var foot := Vector3(9.72 + 0.14 * (i % 2), 1.88, z - 0.38 + i * 0.152)
+			_add(root, _cone(0.05, 0.065, tall, 7), wax, foot + Vector3.UP * tall / 2.0)
+			_add(root, _cone(0.05, 0.1, 0.07, 7), wax, foot + Vector3.UP * 0.03)
+			_add(root, _cone(0.035, 0.012, luck.randf_range(0.15, 0.3), 5), wax, Vector3(9.56, 1.78, foot.z))  # what ran over the edge
+			_flame(root, foot + Vector3.UP * (tall + 0.09), 0.6)
+		_glow_light(root, Vector3(9.1, 2.7, z), Color(1.0, 0.64, 0.32), 3.4, 5.0)
+
+
 func _stand(root: Node3D, where: Vector3, lift: float, spins := true) -> WandStand:
 	var stand := WandStand.new()
 	stand.position = where
@@ -640,6 +685,7 @@ func _reading_room(root: Node3D) -> void:
 			_add(stray, box, cover, Vector3(0.13 * side, 0, 0), Vector3(0, 0, 24 * side), Vector3(0.28, 0.025, 0.36))
 			_add(stray, box, _material(Color(0.9, 0.84, 0.68)), Vector3(0.125 * side, 0.03, 0), Vector3(0, 0, 24 * side), Vector3(0.25, 0.03, 0.32))
 		_strays.append(stray)
+		_carry_wear(stray)
 
 
 ## A bookcase against a wall; its back is behind it. Adds the places for its books.

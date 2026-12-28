@@ -94,15 +94,30 @@ static func build(parent: Node3D, item: String, left := 6) -> void:
 	var glow := Effects.glow(DATA[item].color)
 	match item:
 		"potion":  # a round flask with a cork
-			_put(parent, _ball(0.12), glow, Vector3(0, 0.04, 0))
-			_put(parent, _tube(0.04, 0.05, 0.12), _matte(Color(0.75, 0.6, 0.6)), Vector3(0, 0.17, 0))
-			_put(parent, _tube(0.05, 0.04, 0.06), _matte(Color(0.5, 0.33, 0.2)), Vector3(0, 0.25, 0))
+			var glass := _glass(Color(1.0, 0.75, 0.75))
+			_put(parent, _ball(0.13), glass, Vector3(0, 0.04, 0))
+			_put(parent, _ball(0.108), glow, Vector3(0, 0.015, 0), Vector3.ZERO, Vector3(1, 0.8, 1))
+			_put(parent, _tube(0.042, 0.05, 0.12), glass, Vector3(0, 0.18, 0))
+			_put(parent, _tube(0.055, 0.055, 0.02), _matte(Color(0.8, 0.55, 0.5)), Vector3(0, 0.235, 0))
+			_put(parent, _tube(0.05, 0.036, 0.07), _matte(Color(0.55, 0.36, 0.2), 3), Vector3(0, 0.265, 0))
+			for i in 2:  # string and a label
+				_put(parent, _tube(0.058, 0.058, 0.012), _matte(Color(0.7, 0.6, 0.4), 3), Vector3(0, 0.15 + 0.02 * i, 0), Vector3(6 - 12 * i, 0, 0))
+			for side: float in [-1.0, 1.0]:  # a heart on it, front and back
+				for lobe: float in [-1.0, 1.0]:
+					_put(parent, _ball(0.026), _matte(Color(0.95, 0.85, 0.7)), Vector3(lobe * 0.018, 0.055, side * 0.125), Vector3(0, 0, lobe * 38), Vector3(0.8, 1.4, 0.35))
 		"moonwater":  # a tall blue bottle with a moon on the stopper
-			_put(parent, _tube(0.07, 0.085, 0.24, 6), glow, Vector3(0, 0.05, 0))
-			_put(parent, _tube(0.03, 0.06, 0.08, 6), _matte(Color(0.5, 0.6, 0.8)), Vector3(0, 0.21, 0))
-			_put(parent, _ball(0.05), _matte(Color(0.95, 0.93, 0.8)), Vector3(0, 0.28, 0))
+			var glass := _glass(Color(0.7, 0.85, 1.0))
+			_put(parent, _tube(0.075, 0.09, 0.26, 6), glass, Vector3(0, 0.05, 0))
+			_put(parent, _tube(0.058, 0.07, 0.16, 6), glow, Vector3(0, 0.01, 0))
+			_put(parent, _tube(0.03, 0.07, 0.07, 6), glass, Vector3(0, 0.215, 0))
+			_put(parent, _tube(0.04, 0.036, 0.03, 6), _matte(Color(0.6, 0.62, 0.72)), Vector3(0, 0.26, 0))
+			for foot in 2:  # silver round the glass
+				_put(parent, _tube(0.082 + 0.014 * foot, 0.084 + 0.014 * foot, 0.022, 6), _matte(Color(0.6, 0.62, 0.72)), Vector3(0, 0.175 - 0.25 * foot, 0))
+			for i in 7:  # a crescent
+				var bend := -1.25 + i * 2.5 / 6.0
+				_put(parent, _ball(0.024 * cos(bend * 0.95) + 0.006), _matte(Color(0.98, 0.93, 0.7)), Vector3(cos(bend) * 0.05 - 0.02, 0.335 + sin(bend) * 0.055, 0))
 		"bomb":  # grins, and its fuse is already burning
-			var iron := _matte(Color(0.1, 0.09, 0.13))
+			var iron := _matte(Color(0.17, 0.15, 0.2))
 			var bone := _matte(Color(0.95, 0.9, 0.78))
 			_put(parent, _ball(0.15), iron, Vector3(0, 0.05, 0))
 			_put(parent, _tube(0.05, 0.05, 0.05), iron, Vector3(0, 0.2, 0))
@@ -113,14 +128,14 @@ static func build(parent: Node3D, item: String, left := 6) -> void:
 					_put(parent, _ball(0.036), bone, Vector3(side * 0.055, 0.08, back * 0.128))
 				_put(parent, BoxMesh.new(), bone, Vector3(0, -0.01, back * 0.135), Vector3.ZERO, Vector3(0.11, 0.03, 0.02))
 		"boots":  # a pair, with a rune on them for each jump that is left
-			var hide := _matte(Color(0.36, 0.22, 0.14))
+			var hide := _matte(Color(0.42, 0.26, 0.16), 3)
 			for side: float in [-1.0, 1.0]:
 				_put(parent, _tube(0.075, 0.065, 0.2), hide, Vector3(side * 0.1, 0.08, 0.03))
 				_put(parent, _ball(0.085), hide, Vector3(side * 0.1, -0.03, -0.03), Vector3.ZERO, Vector3(0.9, 0.7, 1.5))
 				_put(parent, _tube(0.088, 0.088, 0.035), glow, Vector3(side * 0.1, 0.17, 0.03))
 				boot_runes(parent, left, Vector3(side * 0.1, 0.05, 0.03), 0.075, side)
 		"tome":  # shut, or lying open when nothing is left to unlock (see MageModel.open_tome)
-			var skin := _matte(Color(0.2, 0.08, 0.26))
+			var skin := _matte(Color(0.3, 0.12, 0.38), 3)
 			var paper := _matte(Color(0.85, 0.75, 0.55))
 			var brass := _matte(Color(0.8, 0.58, 0.25))
 			if left > 0:
@@ -150,7 +165,7 @@ static func build(parent: Node3D, item: String, left := 6) -> void:
 				var turn := TAU * i / 6.0
 				_put(parent, _ball(0.036), Effects.glow(Color(1.0, 0.7, 0.2)) if i < left else _matte(Color(0.05, 0.04, 0.06)), Vector3(sin(turn) * 0.08, 0.14 + cos(turn) * 0.08, 0.005))
 		"lasso":  # three loops of rope
-			var rope := _matte(Color(0.8, 0.6, 0.32))
+			var rope := _matte(Color(0.85, 0.64, 0.36), 0)
 			for i in 3:
 				var loop := TorusMesh.new()
 				loop.inner_radius = 0.15
@@ -173,7 +188,7 @@ static func build(parent: Node3D, item: String, left := 6) -> void:
 				_put(parent, _ball(0.07), packed, spot)
 			_put(parent, _ball(0.03), glow, Vector3(-0.03, 0.17, 0.05))
 		"kebab":  # a wedge of flatbread, a paper sleeve and a bit less filling with every bite
-			var bread := _matte(Color(0.8, 0.54, 0.26))
+			var bread := _matte(Color(0.86, 0.6, 0.32), 1)
 			var crust := _matte(Color(0.5, 0.28, 0.12))
 			for side: float in [-1.0, 1.0]:
 				_put(parent, PrismMesh.new(), bread, Vector3(0, 0.03, 0.052 * side), Vector3(180 - 9 * side, 0, 0), Vector3(0.4, 0.3, 0.035))
@@ -184,10 +199,10 @@ static func build(parent: Node3D, item: String, left := 6) -> void:
 			_put(parent, PrismMesh.new(), _matte(Color(0.8, 0.1, 0.1)), Vector3(0, -0.055, 0), Vector3(180, 0, 0), Vector3(0.17, 0.12, 0.156))
 			for i in left * 4:
 				var stuff: Color = [Color(0.45, 0.2, 0.08), Color(0.3, 0.7, 0.15), Color(0.5, 0.24, 0.1), Color(0.9, 0.15, 0.08), Color(0.5, 0.12, 0.5), Color(0.45, 0.2, 0.08), Color(0.95, 0.92, 0.8)][i % 7]
-				_put(parent, _ball(0.05), _matte(stuff), Vector3(-0.15 + 0.06 * (i % 6), 0.18 + 0.035 * (i / 6), 0.03 * (i % 3 - 1)), Vector3(0, i * 40, i * 25), Vector3(1.2, 0.6, 1))
+				_put(parent, _ball(0.05), _matte(stuff, 1), Vector3(-0.15 + 0.06 * (i % 6), 0.18 + 0.035 * (i / 6), 0.03 * (i % 3 - 1)), Vector3(0, i * 40, i * 25), Vector3(1.2, 0.6, 1))
 			_put(parent, _tube(0.004, 0.02, 0.12, 5), glow, Vector3(0.08, 0.26, 0.03), Vector3(0, 0, -35))
 		"seed":  # a bag of them, and some have not waited
-			var cloth := _matte(Color(0.42, 0.34, 0.2))
+			var cloth := _matte(Color(0.5, 0.4, 0.24), 0)
 			_put(parent, _ball(0.13), cloth, Vector3(0, 0.0, 0), Vector3.ZERO, Vector3(1, 1.05, 0.9))
 			_put(parent, _tube(0.1, 0.06, 0.08), cloth, Vector3(0, 0.15, 0))
 			_put(parent, _tube(0.068, 0.068, 0.025), _matte(Color(0.7, 0.2, 0.2)), Vector3(0, 0.115, 0))
@@ -216,16 +231,26 @@ static func build(parent: Node3D, item: String, left := 6) -> void:
 ## Three studs up the outside of a boot; they go dark one by one.
 static func boot_runes(parent: Node3D, left: int, where: Vector3, out: float, side: float) -> void:
 	for i in DATA.boots.uses:
-		var ink := Effects.glow(DATA.boots.color) if i < left else _matte(Color(0.06, 0.07, 0.08))
+		var ink: Material = Effects.glow(DATA.boots.color) if i < left else _matte(Color(0.06, 0.07, 0.08))
 		_put(parent, BoxMesh.new(), ink, where + Vector3(side * out, (i - (DATA.boots.uses - 1) / 2.0) * out * 0.65, 0), Vector3(45, 0, 0), Vector3.ONE * out * 0.36)
 
 
-static func _matte(color: Color) -> StandardMaterial3D:
+## Scratched and scuffed, like everything else that has been carried around; kind as in hide.gdshader.
+static func _matte(color: Color, kind := 2) -> ShaderMaterial:
+	var m: ShaderMaterial = Outfits._hide(color, 0.8, kind)
+	m.set_shader_parameter("lit", 0.3)  # a touch, so it can be seen in the dark
+	return m
+
+
+## Coloured glass; you see what is in it.
+static func _glass(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.8
-	m.emission_enabled = true  # a touch, so it can be seen in the dark
-	m.emission = color * 0.25
+	m.albedo_color = Color(color, 0.3)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.15
+	m.rim_enabled = true
+	m.emission_enabled = true
+	m.emission = color * 0.15
 	return m
 
 

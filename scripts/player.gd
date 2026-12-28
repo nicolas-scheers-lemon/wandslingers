@@ -18,6 +18,7 @@ const GRAB_RANGE := 1.3  # empty hands take a wand just by walking over it
 const BOT_REACH := 10.0  # how far a bot walks for an item
 const SWAP_RANGE := 2.2  # with a wand in hand you press a key instead
 
+var holder: Node3D  # what carries you, instead of your feet
 var game: Game
 var peer_id := 1
 var is_local := false
@@ -69,6 +70,9 @@ var stroke := PackedVector2Array()
 var pressed_at := 0  # msec, when the current stroke began
 
 var _trail := PoseTrail.new()  # where a mage from another machine has been
+var ride := -1  # the train this mage stands on, or jumped off from; see MonkeyRoad.ride_offset
+var carry := Vector3.ZERO  # how fast that goes
+var _flew := false
 var _slip := Vector3.ZERO  # fades: how far we show them from where they are, after a jump
 var _motion := Vector3.ZERO  # measured velocity, so remote mages animate the same way
 var _last_position := Vector3.ZERO
@@ -143,6 +147,8 @@ func reset_to(where: Vector3, yaw: float) -> void:
 	global_position = where
 	rotation.y = yaw
 	pivot.rotation.x = 0.0
+	ride = -1
+	carry = Vector3.ZERO
 	velocity = Vector3.ZERO
 	_shove = Vector3.ZERO
 	_last_position = where
@@ -238,6 +244,11 @@ func chest_position() -> Vector3:
 	return global_position + Vector3.UP * body_size()
 
 
+## Where somebody who comes down there would land on it. Only the skeleton has more than one place.
+func below(_who: Vector3) -> Vector3:
+	return global_position
+
+
 ## How high the top of this mage is, in the world, and how wide.
 func crown() -> float:
 	return global_position.y + 1.75 * body_size()
@@ -259,7 +270,7 @@ func _process(delta: float) -> void:
 	# A cloaked enemy vanishes, but still kicks up dust and makes footsteps.
 	# So does one behind a wall, even if your camera can peek round it.
 	var hidden := not is_local and (cloak_time > 0.0 or _lost_for > 0.25)
-	if is_local and game.keeper.is_reading():
+	if is_local and game.keeper.is_reading() and not game.keeper.shows_you():
 		hidden = true  # or your own hat would be in the way
 	model.visible = not hidden
 	model.scale = Vector3.ONE * lerpf(model.scale.x, body_size(), minf(1.0, delta * 9.0))
@@ -319,21 +330,28 @@ func _physics_process(delta: float) -> void:
 			_sync_pose.rpc_id(id, Engine.get_physics_frames(), global_position, rotation.y)
 	elif is_local:
 		var input := Vector2.ZERO
-		if (can_act() or is_soul() or game.match_over and not down) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not game.keeper.is_reading() and not game.talk.writing:
+		if (can_act() or is_soul() or game.match_over and not down) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not game.keeper.is_reading() and not game.talk.writing and game.hud.on_the_way() <= 0.0:
 			input = Input.get_vector("left", "right", "forward", "back")
 			if Input.is_action_just_pressed("jump") and not down:
 				jump()
-		_move(basis * Vector3(input.x, 0, input.y), delta)
+		if is_instance_valid(holder):  # hanging from an owl, or sitting in a boat
+			velocity = Vector3.ZERO
+			global_position = holder.global_position
+		else:
+			_move(basis * Vector3(input.x, 0, input.y), delta)
 		_reach_for_wand()
 		_reach_for_item()
+		var where := game.climb.place().off_ride(ride, global_position) if ride >= 0 and game.climb.on else global_position
 		for id: int in game.listeners():
-			_sync_pose.rpc_id(id, Engine.get_physics_frames(), global_position, rotation.y)
+			_sync_pose.rpc_id(id, Engine.get_physics_frames(), where, rotation.y)
 	else:
 		_follow(delta)
+		if is_instance_valid(holder):
+			global_position = holder.global_position
 	var measured := (global_position - _last_position) / delta
 	_last_position = global_position
 	if measured.length() < 20.0:  # ignore blinks
-		_motion = measured
+		_motion = measured - carry
 
 
 ## An empty slot fills as you walk past; with two wands you press a key, so you never lose one by accident.
@@ -442,6 +460,12 @@ func _move(direction: Vector3, delta: float) -> void:
 	var speed := SPEED * (0.5 if slow_time > 0.0 else 1.0) * (Spells.DATA.skate.boost if haste_time > 0.0 else Spells.DATA.hotfoot.boost if hot_time > 0.0 else 1.0) * (0.6 if drawing else 1.0) * (0.0 if root_time > 0.0 else 1.0)
 	var target := direction * speed
 	target += _shove
+	if carry != Vector3.ZERO:
+		if not is_on_floor():
+			target += carry
+		elif _flew:  # from here on the roof takes you along by itself
+			velocity -= carry * Vector3(1, 0, 1)
+	_flew = not is_on_floor()
 	_shove = _shove.lerp(Vector3.ZERO, minf(1.0, delta * 4.0))
 	velocity.x = move_toward(velocity.x, target.x, 60.0 * delta)
 	velocity.z = move_toward(velocity.z, target.z, 60.0 * delta)
@@ -453,7 +477,7 @@ func _move(direction: Vector3, delta: float) -> void:
 
 
 func jump() -> void:
-	if root_time > 0.0:
+	if root_time > 0.0 or is_instance_valid(holder):
 		return
 	if is_on_floor():
 		velocity.y = Spells.DATA.whirlwind.jump if whirl_time > 0.0 else JUMP
@@ -483,6 +507,8 @@ func jump_to(where: Vector3) -> void:
 	_ignore_pose_until = Time.get_ticks_msec() + 250
 	velocity = Vector3.ZERO
 	_shove = Vector3.ZERO
+	ride = -1
+	carry = Vector3.ZERO
 	_pass_mages()
 
 
@@ -507,7 +533,7 @@ func _sync_pose(frame: int, where: Vector3, yaw: float) -> void:
 	var fresh := _trail.is_empty()
 	_trail.add(frame, where, yaw)
 	if fresh:
-		_slip = global_position - where
+		_slip = global_position - _really(where)
 
 
 ## Moves a mage from another machine along their trail.
@@ -516,14 +542,23 @@ func _follow(delta: float) -> void:
 	if pose.is_empty():
 		return
 	_slip = _slip.lerp(Vector3.ZERO, minf(1.0, delta * 12.0)) if _slip.length() < PoseTrail.LEAP else Vector3.ZERO
-	global_position = pose.where + _slip
+	global_position = _really(pose.where) + _slip
 	rotation.y = pose.yaw
+
+
+## Somebody on a train sends where they are on that train, or they would seem to run after it.
+func _really(where: Vector3) -> Vector3:
+	carry = Vector3.ZERO
+	if where.y < 2000.0 or not game.climb.on:
+		return where
+	carry = game.climb.place().rides.speed(roundi(where.y / RoadRides.STEP) - 1, game.climb.clock)
+	return game.climb.place().on_ride(where)
 
 
 # --- Drawing and casting (local player only) ---
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_local:
+	if not is_local or game.hud.on_the_way() > 0.0 and not event.is_action_pressed("ui_cancel"):
 		return
 	if event.is_action_pressed("switch") or (event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]):
 		_ask_for_slot(1 - slot)
@@ -625,6 +660,8 @@ func finish_stroke() -> void:
 	loaded = result.spell
 	loaded_accuracy = result.accuracy
 	game.announce_loaded.rpc(loaded, Spells.is_critical(loaded_accuracy))
+	if Spells.is_critical(loaded_accuracy):
+		game.did("perfect")
 
 
 ## A click with nothing ready is a slap round the ears.

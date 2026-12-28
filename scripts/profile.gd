@@ -14,6 +14,13 @@ var outfit := Outfits.clean({})  # kind -> what you wear
 var wins := {}  # arena -> duels won there; see trophies.gd
 var fresh: Array[int] = []  # trophies you have not seen on the shelf yet
 
+var luck := 0  # what the tavern has won from you today, or lost when it is above zero
+var luck_day := 0
+
+var dare_day := 0  # the last day you did something for the owl; see dares.gd
+var dare_count := 0
+var dare_paid := false
+
 var _path: String
 var _saving: bool
 
@@ -47,6 +54,56 @@ func spend(amount: int) -> bool:
 	coins -= amount
 	_save()
 	return true
+
+
+## The tavern stops playing once you have won this much in a day.
+const HOUSE := 100
+
+
+static func today() -> int:
+	return int(Time.get_unix_time_from_system() / 86400.0)
+
+
+func house_left() -> int:
+	return HOUSE - maxi(0, luck) if luck_day == today() else HOUSE
+
+
+## Coins that went over the table: below zero when you put them down, above when they came back.
+func gamble(net: int) -> void:
+	_load()
+	if luck_day != today():
+		luck_day = today()
+		luck = 0
+	luck += net
+	_save()
+
+
+## One step towards the dare of the day, which takes this many. True when that was the last.
+func dare_step(needs: int) -> bool:
+	_load()
+	if dare_day != today():
+		dare_day = today()
+		dare_count = 0
+		dare_paid = false
+	if dare_count >= needs:
+		return false
+	dare_count += 1
+	_save()
+	return dare_count == needs
+
+
+## "" is still to do, then "done", and "paid" when you have had your coins.
+func dare_state(needs: int) -> String:
+	if dare_day != today() or dare_count < needs:
+		return ""
+	return "paid" if dare_paid else "done"
+
+
+func dare_pay(coins_: int) -> void:
+	_load()
+	dare_paid = true
+	coins += coins_
+	_save()
 
 
 ## Pays for a wand and puts it in a free slot, if there is one.
@@ -129,6 +186,11 @@ func _load() -> void:
 		for arena: Variant in won:
 			if arena is int and arena >= 0 and arena < Game.LAIR and won[arena] is int and won[arena] > 0:
 				wins[arena] = won[arena]
+	luck = int(file.get_value("mage", "luck", 0))
+	luck_day = int(file.get_value("mage", "luck_day", 0))
+	dare_day = int(file.get_value("mage", "dare_day", 0))
+	dare_count = int(file.get_value("mage", "dare_count", 0))
+	dare_paid = bool(file.get_value("mage", "dare_paid", false))
 	outfit = Outfits.clean(file.get_value("mage", "outfit", {}))
 	for kind in Outfits.KINDS:
 		if not outfit[kind] in clothes:
@@ -145,4 +207,9 @@ func _save() -> void:
 	file.set_value("mage", "clothes", clothes)
 	file.set_value("mage", "outfit", outfit)
 	file.set_value("mage", "wins", wins)
+	file.set_value("mage", "luck", luck)
+	file.set_value("mage", "luck_day", luck_day)
+	file.set_value("mage", "dare_day", dare_day)
+	file.set_value("mage", "dare_count", dare_count)
+	file.set_value("mage", "dare_paid", dare_paid)
 	file.save(_path)

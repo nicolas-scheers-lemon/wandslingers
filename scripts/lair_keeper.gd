@@ -17,6 +17,8 @@ var cauldron: Cauldron
 var book: Spellbook
 var slate: FriendSlate
 var garden: Garden
+var places := {}  # name -> LairPlace: the tables, the pit, the track, the tower and the sea
+var seat: GameTable  # the last thing you sat down at
 var address := ""  # the last friend you wrote down
 
 var _broken := {}  # pots smashed since your last duel
@@ -95,6 +97,8 @@ func _physics_process(delta: float) -> void:
 	_visit_friends(me, pressed)
 	_visit_world_stone(me, pressed)
 	garden.visit(me, pressed, tag, _key())
+	for place: LairPlace in places.values():
+		place.visit(me, pressed, tag, _key())
 	_visit_portals(me)  # last, as this may leave the lair
 
 
@@ -136,7 +140,12 @@ func _hum_portals(delta: float) -> void:
 
 
 func is_reading() -> bool:
-	return (is_instance_valid(book) and book.reading) or (is_instance_valid(slate) and slate.reading)
+	return is_instance_valid(seat) and seat.seated or (is_instance_valid(book) and book.reading) or (is_instance_valid(slate) and slate.reading)
+
+
+## At some seats you look over your own shoulder.
+func shows_you() -> bool:
+	return is_instance_valid(seat) and seat.seated and seat.over_shoulder
 
 
 ## A wand lying about, in a duel or downstairs.
@@ -144,6 +153,28 @@ func _mark_stand(me: Player) -> void:
 	var stand := game.stand_near(me.global_position, Player.SWAP_RANGE)
 	if game.round_active and stand >= 0 and game.stands[stand].wand != me.wand:
 		tag.hang(game.stands[stand].global_position + Vector3.UP * (2.1 + game.stands[stand].lift), _key())
+
+
+const SPOTS := {"tavern": [Vector3(-42.0, 0, -57.0), 90.0], "cards": [Vector3(-55.8, 0, -60.0), 0.0], "dice": [Vector3(-54.5, 0, -51.2), 30.0], "tower": [Vector3(-15.6, 0, -9.6), 180.0], "loft": [Vector3(-15.6, 16.05, -0.4), 0.0],
+	"cliffs": [Vector3(0, 13.5, -88.0), 0.0], "beach": [Vector3(6.0, 0.1, -106.0), 0.0], "jetty": [Vector3(16.0, 0.6, -121.0), 0.0], "skerry": [Vector3(-6.0, 1.2, -166.0), 0.0], "pit": [Vector3(-46.6, 0, -59.6), -35.0], "snails": [Vector3(-44.0, 0, -53.4), 180.0], "sink": [Vector3(-57.6, 0, -57.6), 90.0]}
+
+
+## --visit=tavern: straight there, for whoever does not feel like walking.
+func drop_at(where: String) -> void:
+	var spot: Array = SPOTS.get(where, SPOTS.tavern)
+	game.local_player().jump_to(spot[0])
+	game.local_player().rotation.y = deg_to_rad(spot[1])
+
+
+## On the host: a spell landed somewhere, or went from here to there. Is there anything out at sea that minds?
+func server_struck(from: Vector3, to: Vector3, reach: float, by: int, spell: String) -> void:
+	if game.in_lair and places.has("sea"):
+		places.sea.struck(from, to, reach, by, spell)
+
+
+## On the host: this would be the end of somebody. Out at sea that means a swim.
+func server_washed(who: Player, harm: float) -> bool:
+	return places.has("sea") and who.health - harm <= 0.0 and places.sea.wash(who)
 
 
 func _key() -> String:
@@ -353,6 +384,11 @@ func _fill_room() -> void:
 	garden.game = game
 	garden.add_to_group("lair_things")
 	lair.add_child(garden)
+	places.clear()
+	for place: LairPlace in [TableCards.new(), TableDice.new(), HenPit.new(), SnailRace.new(), DishSink.new(), Taproom.new(), Observatory.new(), Seaside.new(), Fishing.new()]:
+		place.game = game
+		lair.add_child(place)
+		places[place.place] = place
 	var smashable := lair.pots + lair.pumpkins
 	for i in smashable.size():
 		if not _broken.has(i):

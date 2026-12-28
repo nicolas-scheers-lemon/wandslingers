@@ -88,8 +88,8 @@ func _initialize() -> void:
 	await _frames(70)
 	_check("and you can climb out (%.2f)" % (me.global_position.y - deck.middle.y), me.is_on_floor() and me.global_position.y > deck.middle.y - 0.2)
 
-	# The three bosses
-	for boss: String in ["oni", "cat", "fox"]:
+	# The bosses
+	for boss: String in Yokai.BOSSES_:
 		await _boss(boss)
 
 	# The whole party down
@@ -103,7 +103,7 @@ func _initialize() -> void:
 	await _frames(3)
 	_check("down, you float about as a soul", me.down and me.is_soul())
 	await _until(func() -> bool: return not me.down, 5.0)
-	_check("and wake at the last camp, with the boss gone", not me.down and me.health == 100.0 and me.global_position.distance_to(climb.road.legs[2].deck.middle) < 9.0 and climb.pests().filter(func(p: Pest) -> bool: return p.kind == "cat" or p.kind == "oni").is_empty() and climb.front == 3)
+	_check("and wake at the last camp, with the boss gone", not me.down and me.health == 100.0 and me.global_position.distance_to(climb.road.legs[2].deck.middle) < 9.0 and climb.pests().filter(func(p: Pest) -> bool: return (p as Yokai).is_boss()).is_empty() and climb.front == 3)
 	await _onto(3)
 	await _until(func() -> bool: return climb.boss != null, 2.0)
 	_check("it comes back when you do", climb.boss != null)
@@ -117,7 +117,7 @@ func _initialize() -> void:
 	game._begin_round()
 	await _onto(last)
 	await _until(func() -> bool: return climb.boss != null, 2.0)
-	_check("the fox waits at the top", climb.boss and climb.boss.kind == "fox")
+	_check("the fox or the skeleton waits at the top (%s)" % climb.boss.kind, climb.boss.kind in ["fox", "gasha"])
 	var coins := game.profile.coins
 	await _kill_all()
 	await _until(func() -> bool: return game.match_over, 2.0)
@@ -156,7 +156,11 @@ func _boss(kind: String) -> void:
 		var near := Time.get_ticks_msec() - began < 9000
 		me.health = 100.0
 		var deck: Dictionary = climb.road.legs[climb.front].deck
-		if not me.down and (me.global_position - it.global_position).length() < (0.0 if near else 6.0) or me.global_position.y < deck.middle.y - 1.0 or near and me.global_position.distance_to(it.global_position) > 3.0:
+		if kind == "gasha":  # that one does not come onto the deck: in the middle for a while, then at the rim
+			var spot: Vector3 = deck.middle + (Vector3.ZERO if near else Vector3(0, 0, 7.5).rotated(Vector3.UP, deck.yaw))
+			if not me.down and me.global_position.distance_to(spot) > 5.0:
+				me.jump_to(spot + Vector3.UP * 0.05)
+		elif not me.down and (me.global_position - it.global_position).length() < (0.0 if near else 6.0) or me.global_position.y < deck.middle.y - 1.0 or near and me.global_position.distance_to(it.global_position) > 3.0:
 			var way: Vector3 = (deck.middle - it.global_position) * Vector3(1, 0, 1)
 			way = way.normalized() if way.length() > 0.5 else Vector3.FORWARD
 			me.jump_to(it.global_position * Vector3(1, 0, 1) + Vector3.UP * (deck.middle.y + 0.05) + way * (2.2 if near else 9.0))
@@ -170,18 +174,21 @@ func _boss(kind: String) -> void:
 	_check("%s: hits for up to %.0f, does %s and throws %s" % [kind, hurt, seen.keys(), shots.keys()], hurt > 5.0 and seen.size() >= 5 and not shots.is_empty())
 	it.health = it.full * 0.4
 	await create_timer(1.0).timeout
-	_check("%s: stays on its deck" % kind, climb.place().is_on_deck(climb.front, it.global_position * Vector3(1, 0, 1) + Vector3.UP * climb.road.legs[climb.front].deck.middle.y))
+	if kind == "gasha":
+		_check("gasha: stands beside its deck", (it.global_position - (it as Gasha).at(Gasha.STANDS)).length() < 0.1)
+	else:
+		_check("%s: stays on its deck" % kind, climb.place().is_on_deck(climb.front, it.global_position * Vector3(1, 0, 1) + Vector3.UP * climb.road.legs[climb.front].deck.middle.y))
 	var leg := climb.front
 	await _kill_all()
 	await _until(func() -> bool: return climb.boss == null, 2.0)
-	_check("%s: can be killed" % kind, climb.done.has(leg) and (kind == "fox" or climb.camp == leg))
+	_check("%s: can be killed" % kind, climb.done.has(leg) and (kind in ["fox", "gasha"] or climb.camp == leg))
 	game.match_over = false
 	await _frames(3)
 
 
 func _things_that_move() -> void:
 	# Find a leg with each of these
-	var want := {"drum": false, "leaf": false, "stripe": false, "trap": false, "raft": false, "chopsticks": false}
+	var want := {"folded umbrella": false, "drum": false, "leaf": false, "stripe": false, "trap": false, "raft": false, "chopsticks": false, "fox fire": false, "thousand gates": false, "gates on firm ground": false, "scaffold on a roof": false, "pool under the wind": false}
 	for n in 20:
 		climb._lay(20 + n, 0)
 		game._begin_round()
@@ -200,6 +207,73 @@ func _things_that_move() -> void:
 							hits += 1
 							warned = warned and MonkeyRoute.stab(trap, i / 60.0 - 0.6).sure > 0.0 and MonkeyRoute.stab(trap, i / 60.0 - 0.6).at.distance_to(now.at) < 0.6
 					want.chopsticks = hits > 20 and hits < 200 and warned
+				if piece.kind == "torii" and not want["fox fire"]:
+					var fires: Dictionary = piece.traps[0]
+					var mid := MonkeyRoute.on_line(piece.line, fires.long / 2.0)
+					var standing := 0
+					var jumping := 0
+					for i in 1800:
+						var here: Vector3 = MonkeyRoute.at(piece, mid.at)
+						standing += 1 if climb.place().struck(here + Vector3.UP, i / 60.0) != Vector3.ZERO else 0
+						jumping += 1 if climb.place().struck(here + Vector3.UP * 1.8, i / 60.0) != Vector3.ZERO else 0
+					want["fox fire"] = standing > 20 and standing < 300 and jumping == 0
+					var gates := 0
+					for row: MultiMeshInstance3D in climb.place()._legs[leg].get_child(k).find_children("*", "MultiMeshInstance3D", true, false):
+						gates += row.multimesh.instance_count
+					want["thousand gates"] = gates == 1000
+					var firm := 0  # between the posts, wherever there is a path
+					var asked := 0
+					for i in range(0, piece.line.size(), 2):
+						for side: float in [-1.0, 1.0]:
+							var between := MonkeyRoute.on_line(piece.line, (piece.line[i].along + piece.line[i + 1].along) / 2.0)
+							var spot := MonkeyRoute.at(piece, between.at + Basis(Vector3.UP, between.turn) * Vector3(2.0 * side, 0, 0))
+							var under := me.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(spot + Vector3.UP * 0.5, spot + Vector3.DOWN * 0.3))
+							asked += 1
+							firm += 1 if under and absf(under.position.y - spot.y) < 0.05 else 0
+					want["gates on firm ground"] = firm == asked and asked > 8
+				if piece.kind == "updraft" and piece.mood != "reeds" and not want["pool under the wind"]:
+					var wind: Dictionary = piece.winds[1]  # let go of just as it stops: into the water, and up again with the next one
+					var wet := false
+					for i in 1200:
+						if MonkeyRoute.blows(wind, climb.clock) == 0.0:
+							break
+						await physics_frame
+					climb.foothold = MonkeyRoute.at(piece, piece.plats[0].at)
+					climb.shut = 0.0
+					me.health = 100.0
+					var surface := MonkeyRoute.at(piece, wind.at + Vector3.DOWN * (wind.tall + RoadRides.UNDER)).y
+					me.jump_to(MonkeyRoute.at(piece, Vector3(wind.at.x, wind.at.y - wind.tall - 1.0, wind.at.z)))
+					for i in 900:
+						await physics_frame
+						wet = wet or me.is_on_floor() and me.global_position.y < surface - 0.3
+						if wet and me.global_position.y > surface + 6.0:
+							want["pool under the wind"] = me.health == 100.0
+							break
+				if piece.kind == "scaffold" and not want["scaffold on a roof"]:
+					var roof := climb.place().ground.roof_at(piece, -5.0)
+					climb.foothold = MonkeyRoute.at(piece, piece.plats[0].at + Vector3.UP * 0.05)
+					me.health = 100.0
+					me.jump_to(MonkeyRoute.at(piece, Vector3(2.9, roof + 1.5, -5.0)))
+					for i in 90:
+						await physics_frame
+						if me.global_position.distance_to(climb.foothold) < 1.5:
+							want["scaffold on a roof"] = me.health < 100.0  # caught, and put back
+							break
+				if piece.kind == "updraft" and not piece.traps.is_empty() and not want["folded umbrella"]:
+					var it: Dictionary = piece.traps[0].flyers[0]
+					climb.foothold = MonkeyRoute.at(piece, it.at)
+					climb.shut = 0.0
+					climb._hit_until = 0.0
+					me.armor_time = 0.0
+					me.health = 100.0
+					me.jump_to(MonkeyRoute.at(piece, MonkeyRoute.flyer(it, climb.clock) + Vector3.DOWN))
+					climb._floats = true
+					var fell := 0.0
+					for i in 25:
+						await physics_frame
+						if climb.shut > 0.0:
+							fell = minf(fell, me.velocity.y)
+					want["folded umbrella"] = fell < -MonkeyRoute.DRIFT - 0.5
 				if piece.kind == "beam" and not want.trap:
 					var hit := 0
 					for i in 240:

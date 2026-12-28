@@ -132,6 +132,7 @@ func _ready() -> void:
 	multiplayer.connection_failed.connect(func() -> void: part("Could not connect."), CONNECT_DEFERRED)
 	multiplayer.server_disconnected.connect(func() -> void: part("Your friend is gone."), CONNECT_DEFERRED)
 	enter_lair()
+	hud.set_off()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--arena="):
 			choose_arena(clampi(int(arg.trim_prefix("--arena=")), 0, LAIR - 1))
@@ -150,6 +151,8 @@ func _ready() -> void:
 		elif arg.begins_with("--climb"):
 			climb.begin_at(arg.trim_prefix("--climb").trim_prefix("="))
 			_server_start_night(CLIMB)
+		elif arg.begins_with("--visit="):
+			keeper.drop_at(arg.trim_prefix("--visit="))
 		elif arg == "--host":
 			host()
 		elif arg == "--practice":
@@ -653,6 +656,29 @@ func _garden_event(what: String, which: int, who: int, luck: int) -> void:
 		keeper.garden.happen(what, which, who == multiplayer.get_unique_id(), luck)
 
 
+## Whatever goes on at the tables, in the tower and by the sea; see lair_place.gd. The host decides, everyone sees it.
+func ask_place(place: String, what: String, data: Variant = null) -> void:
+	_ask_place.rpc_id(1, place, what, data)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _ask_place(place: String, what: String, data: Variant) -> void:
+	if multiplayer.is_server() and in_lair and keeper.places.has(place):
+		keeper.places[place].asked(_sender(), what, data)
+
+
+func tell_place(place: String, what: String, data: Variant = null, only := 0) -> void:
+	for id: int in [only] if only else [1] + listeners():
+		if id == 1 or multiplayer.get_peers().has(id):
+			_place_event.rpc_id(id, place, what, data)
+
+
+@rpc("authority", "call_local", "reliable")
+func _place_event(place: String, what: String, data: Variant) -> void:
+	if in_lair and keeper.places.has(place):
+		keeper.places[place].happen(what, data)
+
+
 ## Off a big mushroom. Everyone hears it.
 func bounced(where: Vector3) -> void:
 	_show_bounce.rpc(where)
@@ -695,6 +721,7 @@ func _show_arena(index: int) -> void:
 	add_child(arena)
 	Thrift.apply(arena)
 	sounds.play_music(arena.tune)
+	hud.set_off()
 	_place_stands(arena.stands)
 
 
@@ -899,7 +926,7 @@ func _server_new_round() -> void:
 	_prepare_round.rpc(scores, wands.slice(0, stands.size()), _loadouts, seats)
 	items.server_stock()
 	var session := _session
-	await get_tree().create_timer(2.0).timeout
+	await get_tree().create_timer(maxf(2.0, hud.on_the_way() + 1.2)).timeout
 	if session == _session:
 		_begin_round.rpc()
 
@@ -954,7 +981,14 @@ func _end_round(winner: int, new_scores: Dictionary, final: bool) -> void:
 		pay += WIN_COINS if won else LOSS_COINS
 		if won:
 			profile.win(_arena_shown)
+			if local_player() and local_player().slots.count("") == 2:
+				did("bare")
 	earn(pay * (2 if together() else 1))
+	if won and local_player():
+		if local_player().health >= 100.0:
+			did("unhurt")
+		elif local_player().health <= 20.0:
+			did("close")
 	var hero: Player = players.get(winner)
 	if hero:
 		Effects.burst(effects, hero.global_position + Vector3.UP * 2.6, Color(1.0, 0.75, 0.25), 1.6 if final else 0.9)
@@ -1014,6 +1048,13 @@ func _walk_through_gates() -> void:
 			else:
 				_request_rematch.rpc_id(1)
 			return
+
+## Something happened that today's dare may be about; see dares.gd.
+func did(what: String) -> void:
+	if Dares.did(profile, what):
+		sounds.play("hoot", -2.0)
+		sounds.play("chime", -4.0)
+
 
 func earn(coins: int) -> void:
 	if coins > 0:
@@ -1288,11 +1329,12 @@ func _watch_leap(id: int) -> void:
 func _stomp(p: Player, leap: Dictionary, was: float) -> bool:
 	var data: Dictionary = Spells.DATA.leap
 	for foe in foes_of(p.peer_id):
+		var under := foe.below(p.global_position)
 		var top := foe.crown()
-		var gap := foe.global_position - p.global_position
+		var gap := under - p.global_position
 		if was < top - 0.35 or p.global_position.y > top + 0.15 or Vector2(gap.x, gap.z).length() > foe.girth() + 0.45:
 			continue
-		var where := Vector3(foe.global_position.x, top, foe.global_position.z)
+		var where := Vector3(under.x, top, under.z)
 		_show_stomp.rpc(where)
 		_push.rpc(p.peer_id, Vector3.UP * data.bounce)
 		var power: float = leap.power
@@ -1521,6 +1563,7 @@ func _to_plant(zone: Zone, from: Vector3, to: Vector3) -> float:
 ## would free a mage by hitting them.
 func server_kill_plants(from: Vector3, to: Vector3, reach: float, by: int, spell: String) -> void:
 	hunt.server_struck(from, to, reach, by, spell)
+	keeper.server_struck(from, to, reach, by, spell)
 	if crew.on:
 		return
 	for zone: Zone in _zones.values():
@@ -1553,6 +1596,8 @@ func _server_damage(target: Player, amount: float, critical := false, by: Player
 	amount -= back
 	var absorbed := minf(target.shield, amount)
 	target.shield -= absorbed
+	if in_lair and keeper.server_washed(target, amount - absorbed):
+		return
 	target.health = maxf(0.0, target.health - (amount - absorbed))
 	_show_damage.rpc(target.peer_id, amount - absorbed, critical)
 	if by and by != target:
@@ -1677,6 +1722,8 @@ func _show_slap(id: int, target: int) -> void:
 		return
 	if not hit is Pest:
 		hit.model.get_slapped()
+	if p.is_local:
+		did("slap")
 	Effects.burst(effects, hit.global_position + Vector3.UP * 1.35 * hit.body_size(), Color(1.0, 0.85, 0.6), 0.45)
 	sounds.play_at("slap", hit.chest_position())
 

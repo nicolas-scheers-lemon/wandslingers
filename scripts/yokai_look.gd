@@ -247,6 +247,16 @@ static func vending(parent: Node3D, maker: PestLook, color := Color(0.62, 0.1, 0
 			maker._part(parent, _cone(0.045, 0.045, 0.17, 6), _plain(tins[(i * 2 + row) % 5], 0.3), Vector3(-0.36 + i * 0.145, 1.19 + row * 0.28, -0.43))
 		maker._part(parent, BoxMesh.new(), tin, Vector3(0, 1.08 + row * 0.28, -0.42), Vector3.ZERO, Vector3(0.94, 0.03, 0.06))
 	maker._part(parent, BoxMesh.new(), _plain(Color(0.05, 0.05, 0.07)), Vector3(0, 0.42, -0.4), Vector3.ZERO, Vector3(0.6, 0.18, 0.03))
+	# The side nobody is meant to see: a grille, a fan, and what people stuck on it.
+	var dark := _plain(Color(0.06, 0.06, 0.08))
+	maker._part(parent, BoxMesh.new(), _hide(color.darkened(0.45), 2), Vector3(0, 1.1, 0.4), Vector3.ZERO, Vector3(1.0, 1.75, 0.03))
+	for i in 6:
+		maker._part(parent, BoxMesh.new(), dark, Vector3(0, 0.36 + i * 0.09, 0.425), Vector3.ZERO, Vector3(0.78, 0.035, 0.02))
+	maker._part(parent, _cone(0.24, 0.24, 0.03, 12), dark, Vector3(-0.18, 1.55, 0.42), Vector3(90, 0, 0))
+	for i in 4:
+		maker._part(parent, BoxMesh.new(), _hide(Color(0.5, 0.5, 0.55), 2), Vector3(-0.18, 1.55, 0.44), Vector3(0, 0, i * 45 + 10), Vector3(0.42, 0.05, 0.02))
+	for sticker: Array in [[Vector3(0.28, 1.68, 0), 8, Color(0.95, 0.85, 0.3)], [Vector3(0.32, 1.38, 0), -12, Color(0.95, 0.4, 0.6)], [Vector3(0.12, 1.12, 0), 4, Color(0.85, 0.9, 0.95)]]:
+		maker._part(parent, BoxMesh.new(), _plain(sticker[2], 0.12), sticker[0] + Vector3(0, 0, 0.425), Vector3(0, 0, sticker[1]), Vector3(0.24, 0.17, 0.01))
 
 
 func _move_vendor(quick: float, now: float) -> void:

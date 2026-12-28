@@ -67,6 +67,7 @@ func _build(root: Node3D) -> void:
 	_dust(root)
 	for i in 4:
 		_weeds.append(_tumbleweed(root, Vector3([-1.9, 2.0, 24.5, -24.0][i], 0, i * 11.0 - 20.0)))
+		_carry_wear(_weeds[-1])
 
 
 ## The wind blows tumbleweeds down the street. They are only scenery.

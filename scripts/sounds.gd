@@ -61,15 +61,31 @@ const EFFECTS := {
 	"taiko": preload("res://audio/taiko.wav"),
 	"oni": preload("res://audio/oni.wav"),
 	"meow": preload("res://audio/meow.wav"),
+	"horn": preload("res://audio/horn.wav"),
+	"pachin": preload("res://audio/pachin.wav"),
+	"tumble": preload("res://audio/tumble.wav"),
+	"groan": preload("res://audio/groan.wav"),
 	"yip": preload("res://audio/yip.wav"),
 	"coo": preload("res://audio/coo.wav"),
 	"flap": preload("res://audio/flap.wav"),
 	"boil": preload("res://audio/boil.wav"),
+	"clink": preload("res://audio/clink.wav"),
+	"card": preload("res://audio/card.wav"),
+	"dice": preload("res://audio/dice.wav"),
+	"mole": preload("res://audio/mole.wav"),
+	"cluck": preload("res://audio/cluck.wav"),
+	"squawk": preload("res://audio/squawk.wav"),
+	"snore": preload("res://audio/snore.wav"),
+	"scrub": preload("res://audio/scrub.wav"),
+	"reel": preload("res://audio/reel.wav"),
+	"plop": preload("res://audio/plop.wav"),
+	"leviathan": preload("res://audio/leviathan.wav"),
 	"purr": preload("res://audio/purr.wav"),
 	"splash": preload("res://audio/splash.wav"),
 	"pluck": preload("res://audio/pluck.wav"),
 	"coin": preload("res://audio/coin.wav"),
 	"portal": preload("res://audio/portal.wav"),
+	"voyage": preload("res://audio/voyage.wav"),
 	"pickup": preload("res://audio/pickup.wav"),
 	"cast_boulder": preload("res://audio/cast_boulder.wav"),
 	"hit_boulder": preload("res://audio/hit_boulder.wav"),
@@ -109,6 +125,7 @@ const MUSIC := {
 	"gladiators": preload("res://audio/gladiators.wav"),
 	"shrine": preload("res://audio/shrine.wav"),
 	"neon": preload("res://audio/neon.wav"),
+	"tavern": preload("res://audio/tavern.wav"),
 }
 
 var _music := {}
@@ -151,6 +168,18 @@ func play_music(tune: String) -> void:
 		_music[tune].play()
 
 
+## The tune of the new world waits until you are nearly there.
+func wait_with_music(seconds: float) -> void:
+	for tune: String in _music:
+		if _music[tune].playing:
+			if _crossing:
+				_crossing.kill()
+			_music[tune].volume_db = -50.0
+			_crossing = create_tween()
+			_crossing.tween_interval(seconds)
+			_crossing.tween_property(_music[tune], "volume_db", -9.0, 0.9)
+
+
 ## One tune fades into the other.
 func cross_to(tune: String) -> void:
 	if _music[tune].playing and _music[tune].volume_db > -12.0:
@@ -166,6 +195,23 @@ func cross_to(tune: String) -> void:
 		if other != tune and _music[other].playing:
 			_crossing.tween_property(_music[other], "volume_db", -50.0, 2.4)
 			_crossing.tween_callback(_music[other].stop).set_delay(2.4)
+
+
+## A tune or the sea, somewhere in the world, for ever: you hear it from as far as its reach.
+func loop_at(parent: Node3D, stream: AudioStreamWAV, bus: String, where: Vector3, volume_db: float, size: float, reach: float) -> AudioStreamPlayer3D:
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
+	var p := AudioStreamPlayer3D.new()
+	p.stream = stream
+	p.bus = bus
+	p.volume_db = volume_db
+	p.unit_size = size
+	p.max_distance = reach
+	parent.add_child(p)
+	p.global_position = where
+	p.play()
+	return p
 
 
 ## The music as if from behind a door, and dragging its feet: 0 is as it should be, 1 is all the way.

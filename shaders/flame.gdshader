@@ -3,6 +3,7 @@ render_mode unshaded, shadows_disabled;
 // A lump of real fire: licking tongues that stream off the back (+Z), white hot inside and red at the tips.
 
 uniform float burnt = 0.0;  // 0 blazes, 1 is burnt out
+uniform float fox = 0.0;    // 1 for the cold fire of a fox spirit
 uniform float tail = 1.0;   // how far the tongues stream back
 
 varying vec3 place;
@@ -38,5 +39,5 @@ void fragment() {
 		discard;
 	}
 	vec3 c = heat > 0.98 ? vec3(1.5, 1.35, 0.7) : heat > 0.74 ? vec3(1.4, 0.75, 0.12) : heat > 0.5 ? vec3(1.2, 0.3, 0.03) : vec3(0.55, 0.07, 0.02);
-	ALBEDO = c;
+	ALBEDO = mix(c, vec3(c.b * 1.2 + c.g * 0.25, c.g * 0.95 + 0.06, c.r * 1.05), fox);
 }

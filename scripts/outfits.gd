@@ -32,7 +32,7 @@ const DATA := {
 	"frost_robe": {"kind": "robe", "name": "Frost Robe", "price": 60, "cloth": Color(0.65, 0.85, 0.98), "trim": Color(0.25, 0.4, 0.8), "motif": DIAMONDS},
 	"ember_robe": {"kind": "robe", "name": "Ember Robe", "price": 80, "cloth": Color(0.35, 0.08, 0.08), "trim": Color(1.0, 0.5, 0.1), "motif": FLAMES},
 	"midnight_robe": {"kind": "robe", "name": "Midnight Robe", "price": 100, "cloth": Color(0.13, 0.08, 0.3), "trim": Color(0.8, 0.7, 1.0), "motif": STARS},
-	"golden_robe": {"kind": "robe", "name": "Golden Robe", "price": 180, "cloth": Color(0.95, 0.72, 0.2), "trim": Color(0.98, 0.95, 0.85), "motif": STRIPES},
+	"golden_robe": {"kind": "robe", "name": "Golden Robe", "price": 180, "cloth": Color(0.9, 0.58, 0.08), "trim": Color(1.0, 0.82, 0.3), "motif": STRIPES},
 
 	"glasses": {"kind": "extra", "name": "Glasses", "price": 30, "on": "head"},
 	"scarf": {"kind": "extra", "name": "Scarf", "price": 40, "on": "body"},

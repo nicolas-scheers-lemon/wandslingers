@@ -1,6 +1,8 @@
 shader_type spatial;
 // Bricks, flagstones or floorboards in world space, so any box can use it. The top may be laid in another way.
 
+#include "grit.gdshaderinc"
+
 uniform vec3 color : source_color = vec3(0.4);
 uniform vec3 gap : source_color = vec3(0.1);
 uniform vec2 size = vec2(1.0, 0.45);
@@ -109,6 +111,8 @@ void fragment() {
 	} else {
 		stone = rows(n.x > n.z ? place.zy : place.xy, size);
 	}
-	ALBEDO = mix(gap, color * (0.75 + 0.45 * stone.y), smoothstep(0.012, 0.035, stone.x));
+	vec2 flat_ = n.y > 0.6 ? place.xz : n.x > n.z ? place.zy : place.xy;
+	float wear = mix(0.74, 1.12, smoothstep(0.28, 0.7, grime(flat_ * 1.7)));
+	ALBEDO = mix(gap, color * (0.75 + 0.45 * stone.y) * wear, smoothstep(0.012, 0.035, stone.x + 0.012 * (patches(flat_ * 14.0) - 0.5)));
 	ROUGHNESS = 0.95;
 }

@@ -482,6 +482,45 @@ def purr(r):
     return reverb(b, 0.08)
 
 
+def horn(r):
+    """The loop line wants to leave."""
+    b = silence(1.5)
+    for f, g in ((311, .5), (370, .5), (466, .35)):
+        add(b, tone(0.9, f, f * 0.985, decay=2.2, attack=0.03, fm=0.7, ratio=1.0, fm_decay=1), gain=g)
+    add(b, noise(r, 0.7, 900, 500, 1.2, decay=5, attack=0.05), 0.6, 0.5)
+    return reverb(b, 0.35)
+
+
+def pachin(r):
+    """A steel ball on a nail."""
+    b = silence(0.35)
+    add(b, tone(0.16, 2900, 2600, decay=40, attack=0.0005, fm=1.8, ratio=2.3), gain=0.7)
+    add(b, tone(0.1, 1450, 1300, decay=45, attack=0.0005), gain=0.4)
+    add(b, noise(r, 0.02, 4200, decay=120), gain=0.4)
+    return b
+
+
+def tumble(r):
+    """Something round and heavy, and it is coming this way."""
+    b = silence(1.5)
+    for i in range(6):
+        add(b, tone(0.2, 105 - i * 4, 60, decay=16, attack=0.004, fm=0.9, ratio=1.4), i * 0.17, 0.9 - i * 0.07)
+        add(b, noise(r, 0.12, 420, 200, 1, decay=20), i * 0.17, 0.6)
+    add(b, noise(r, 1.1, 260, 180, 1.5, decay=1.5, attack=0.1), gain=0.6)
+    return reverb(b, 0.25)
+
+
+def groan(r):
+    """A mouth as big as a house, and nothing behind it."""
+    b = silence(3.0)
+    for f, g in ((62, 1.0), (93, .6), (124.5, .4)):
+        add(b, tone(2.3, f, f * 0.72, decay=1.1, attack=0.25, fm=2.4, ratio=0.5, fm_decay=0.6), gain=g)
+    add(b, noise(r, 2.0, 420, 190, 2.5, decay=1.3, attack=0.3), gain=0.8)
+    for i in range(12):
+        add(b, tone(0.08, r.uniform(500, 900), r.uniform(300, 500), decay=45, attack=0.001, fm=1.5, ratio=1.7), 0.5 + i * 0.09, r.uniform(0.15, 0.4))
+    return reverb(b, 0.5)
+
+
 def splash(r):
     b = silence(1.3)
     add(b, tone(0.16, 320, 760, decay=16, attack=0.004), gain=0.8)
@@ -567,6 +606,132 @@ def clunk(r):
     return reverb(b, 0.15)
 
 
+def clink(r):
+    """A few coins on wood."""
+    b = silence(0.5)
+    for i in range(4):
+        f = r.uniform(3100, 4600)
+        add(b, tone(0.18, f, decay=28, attack=0.001, fm=0.7, ratio=1.41), i * 0.045 + r.uniform(0, 0.02), 0.5)
+        add(b, tone(0.06, 340, 260, decay=50, attack=0.001), i * 0.045, 0.4)
+    return reverb(b, 0.12)
+
+
+def card(r):
+    """A card slides over felt."""
+    b = silence(0.25)
+    add(b, noise(r, 0.13, 2200, 4800, 1.2, decay=16, attack=0.02), gain=0.9)
+    add(b, noise(r, 0.04, 1500, 700, 1, decay=60), 0.12, 0.8)
+    return b
+
+
+def dice(r):
+    """Dice in a leather cup, and down on the table."""
+    b = silence(1.1)
+    for i in range(22):
+        f = r.uniform(1500, 2700)
+        add(b, tone(0.04, f, f * 0.8, decay=80, attack=0.001, fm=1.2, ratio=1.6), r.uniform(0.0, 0.62), r.uniform(0.2, 0.6))
+        add(b, noise(r, 0.03, 700, decay=80), r.uniform(0.0, 0.62), 0.35)
+    add(b, tone(0.25, 180, 90, decay=18, attack=0.001, fm=1.4, ratio=1.4), 0.7, 1.0)
+    add(b, noise(r, 0.08, 1200, 400, 1, decay=40), 0.7, 0.9)
+    return reverb(b, 0.12)
+
+
+def mole(r):
+    """Hrmf."""
+    b = silence(0.8)
+    for at, f, g in ((0.0, 150, 0.8), (0.2, 118, 1.0), (0.42, 132, 0.6)):
+        for h, v in ((1, 1.0), (2, 0.5), (3, 0.3)):
+            add(b, tone(0.2, f * h, f * h * 0.85, decay=9, attack=0.03, fm=1.8, ratio=0.5, fm_decay=2), at, g * v)
+        add(b, noise(r, 0.12, 700, 420, 2.5, decay=14, attack=0.02), at, 0.4 * g)
+    return reverb(b, 0.12)
+
+
+def cluck(r):
+    b = silence(0.55)
+    for at, f, g in ((0.0, 620, 0.6), (0.13, 560, 0.5), (0.27, 760, 1.0)):
+        add(b, tone(0.11, f, f * 1.5, decay=20, attack=0.008, fm=2.4, ratio=0.5, fm_decay=6), at, g)
+        add(b, tone(0.08, f * 2.6, f * 2.1, decay=28, attack=0.006, fm=1.2, ratio=1.5), at, g * 0.3)
+    return reverb(b, 0.12)
+
+
+def squawk(r):
+    """A chicken has been hit by lightning."""
+    b = silence(0.9)
+    for at, f, z, long, g in ((0.0, 900, 1650, 0.16, 1.0), (0.16, 1600, 800, 0.4, 0.9), (0.5, 760, 540, 0.12, 0.4), (0.64, 700, 500, 0.12, 0.3)):
+        add(b, tone(long, f, z, decay=5, attack=0.01, fm=3.2, ratio=0.5, fm_decay=1.5), at, g)
+        add(b, noise(r, long, f * 2, z * 2, 3, decay=6, attack=0.01), at, g * 0.5)
+    return reverb(b, 0.18)
+
+
+def snore(r):
+    """Something small has fallen asleep."""
+    b = silence(1.5)
+    add(b, noise(r, 0.7, 260, 420, 5, decay=1.2, attack=0.35), 0.0, 1.0)
+    for i in range(18):
+        add(b, tone(0.04, 95 + i, decay=30, attack=0.004, fm=1.5), 0.05 + i * 0.034, 0.5)
+    add(b, tone(0.55, 900, 640, decay=3, attack=0.12), 0.82, 0.35)
+    return reverb(b, 0.15)
+
+
+def scrub(r):
+    b = silence(0.3)
+    add(b, noise(r, 0.24, 1700, 2900, 1.6, decay=8, attack=0.05))
+    add(b, tone(0.12, 1900, 2500, decay=16, attack=0.03), 0.06, 0.12)
+    return b
+
+
+def reel(r):
+    """Line off a reel."""
+    b = silence(0.9)
+    at = 0.0
+    for i in range(26):
+        add(b, tone(0.02, 2500, 2100, decay=140, attack=0.001, fm=1.0, ratio=1.6), at, 0.7)
+        add(b, noise(r, 0.012, 3300, decay=200), at, 0.5)
+        at += 0.02 + i * 0.0009
+    return reverb(b, 0.08)
+
+
+def plop(r):
+    b = silence(0.6)
+    add(b, tone(0.16, 300, 900, decay=17, attack=0.004), gain=1.0)
+    add(b, tone(0.1, 520, 1300, decay=26, attack=0.004), 0.13, 0.5)
+    add(b, noise(r, 0.3, 1600, 700, 0.8, decay=14, attack=0.01), 0.02, 0.35)
+    return reverb(b, 0.2)
+
+
+def leviathan(r):
+    """Very large, very far out, and it has noticed you."""
+    b = silence(4.6)
+    for k, (at, f, z, long, g) in enumerate(((0.0, 62, 47, 2.6, 1.0), (1.3, 93, 58, 2.8, 0.8))):
+        for h, v in ((1, 1.0), (1.5, 0.35), (2.02, 0.5), (3.01, 0.25)):
+            add(b, tone(long, f * h, z * h, decay=0.7, attack=0.5, fm=2.2, ratio=0.5, fm_decay=0.4), at, g * v)
+    add(b, tone(2.4, 330, 210, decay=1.0, attack=0.6, fm=1.1, ratio=0.5, fm_decay=0.3), 1.2, 0.22)
+    add(b, noise(r, 3.0, 260, 120, 1.2, "low", decay=0.9, attack=0.7), 0.3, 0.6)
+    return reverb(b, 0.5, 0.88)
+
+
+def surf(_):
+    """Waves on a beach, for ever."""
+    length, channels = 24.0, []
+    for side in (0, 1):
+        r = random.Random(70 + side)
+        low = band = deep = 0.0
+        b = []
+        for i in range(int((length + 2) * SR)):
+            t = i / SR
+            swell = 0.0
+            for period, shift, much in ((8.0, 0.1 * side, 1.0), (6.0, 0.4 + 0.08 * side, 0.7), (4.8, 0.7, 0.35)):
+                p = (t / period + shift) % 1.0
+                swell += much * (p / 0.35) ** 2 if p < 0.35 else much * math.exp(-(p - 0.35) * 5.5)
+            f = 2 * math.sin(math.pi * (340 + 900 * min(1.0, swell)) / SR)
+            low += f * band
+            band += f * (r.uniform(-1, 1) - low - 1.3 * band)
+            deep += 0.03 * (r.uniform(-1, 1) - deep)
+            b.append((band * 0.3 + low * 0.25) * (0.12 + 0.55 * swell) + deep * (0.3 + 0.5 * swell))
+        channels.append(seamless(b, 2.0))
+    return channels
+
+
 def taiko(r):
     """A big drum, and you were just standing on it."""
     b = silence(1.4)
@@ -625,6 +790,33 @@ def coin(r):
     for i, f in enumerate((1318, 1976)):
         add(b, tone(0.6, f, decay=7, fm=0.7, ratio=3.01), i * 0.08, 0.5)
     return reverb(b, 0.2)
+
+
+def voyage(r):
+    """A choir with every voice on a note of its own, climbing, until you are through."""
+    length, channels = 4.2, []
+    voices = []
+    for i in range(20):
+        note = 196 * 2 ** ((i * 0.62 + r.uniform(-0.2, 0.2)) / 12)  # a semitone and a bit apart, all at once
+        voices.append((note, r.uniform(0.1, 1.1), r.uniform(3.5, 6.0), r.uniform(0, TAU), i / 19))
+    for side in (0, 1):
+        b = silence(length)
+        for f, late, wobble, turn, pan in voices:
+            gain = math.sqrt(pan if side else 1 - pan)
+            phase = 0.0
+            tops = [(h, math.exp(-((f * h - 750) / 420) ** 2) + 0.7 * math.exp(-((f * h - 1250) / 260) ** 2) + 0.25 / h) for h in range(1, 7)]
+            for i in range(int(late * SR), len(b)):
+                t = i / SR
+                rise = 1 + 0.35 * max(0.0, t - 1.0) / 2.2 * (0.4 + 0.6 * pan)
+                phase += f * rise * (1 + 0.006 * math.sin(TAU * wobble * t + turn)) / SR
+                env = min(1.0, (t - late) / 0.9) * (min(1.0, max(0.0, (3.25 - t) / 0.35)) if t > 2.9 else 1.0)
+                if env:
+                    b[i] += sum(a * math.sin(TAU * h * phase) for h, a in tops) * env * gain * 0.1
+        add(b, noise(r, 3.1, 180, 3800, 1.4, decay=-0.5, attack=1.6), gain=0.12)
+        add(b, tone(3.2, 44, 66, decay=0.1, attack=0.8, fm=1.2, ratio=0.5, fm_decay=0.1), gain=0.6)
+        add(b, tone(0.9, 90, 32, decay=4, attack=0.002), 2.95, 0.9)
+        channels.append(reverb(b, 0.4, 0.82, spread=23 * side))
+    return channels
 
 
 def portal(r):
@@ -1243,7 +1435,80 @@ def neon(_):
     return [reverb(left, 0.2, 0.76, 0, True), reverb(right, 0.2, 0.76, 23, True)]
 
 
+def tavern(_):
+    """A jig for people who should have gone home: squeezebox, fiddle, a stamping foot and spoons. In A minor, 6/8."""
+    beat = 60 / 112  # a dotted quarter; an eighth is a third of it
+    e = beat / 3
+    r = random.Random(41)
+    chords = {"Am": ("A", "C", "E"), "G": ("G", "B", "D"), "F": ("F", "A", "C"), "E": ("E", "G#", "B"), "C": ("C", "E", "G"), "Dm": ("D", "F", "A")}
+    bars = "Am Am G G Am F E Am  C G Am E F C E Am".split() * 2
+    one = ["A4 C5 E5 A5 E5 C5", "B4 C5 D5 E5 - C5", "G4 B4 D5 G5 D5 B4", "A4 B4 C5 D5 - B4", "A4 C5 E5 A5 - G5", "F5 E5 D5 C5 - A4", "B4 G#4 B4 E5 D5 B4", "A4 - - A4 - -",
+           "E5 - G5 G5 E5 C5", "D5 - G5 G5 D5 B4", "C5 E5 A5 A5 G5 E5", "E5 - D5 B4 - -", "A5 - F5 C5 F5 A5", "G5 E5 C5 E5 G5 -", "G#5 E5 B4 D5 C5 B4", "A4 - E4 A4 - -"]
+    total = len(bars) * 2 * beat
+    left, right = silence(total), silence(total)
+
+    def play(sound, at, pan, gain):
+        at %= total
+        add(left, sound, at, gain * math.sqrt(1 - pan), True)
+        add(right, sound, at, gain * math.sqrt(pan), True)
+
+    def squeeze(length, freq):  # two reeds that disagree
+        n, out, a, b = int(length * SR), [], 0.0, 0.0
+        for i in range(n):
+            t = i / SR
+            a += freq / SR
+            b += freq * 1.009 / SR
+            env = min(1.0, t / 0.02) * min(1.0, (n - i) / (0.04 * SR)) * (0.85 + 0.15 * math.exp(-t * 6))
+            out.append(sum(math.sin(TAU * h * a) / h + math.sin(TAU * h * b) / h for h in (1, 2, 3, 5)) * env * 0.4)
+        return out
+
+    def fiddle(length, freq):
+        n, out, a, low = int(length * SR), [], 0.0, 0.0
+        for i in range(n):
+            t = i / SR
+            a += freq * (1 + 0.006 * min(1.0, t * 4) * math.sin(TAU * 5.7 * t) - 0.03 * math.exp(-t * 35)) / SR
+            saw = 2 * (a % 1.0) - 1
+            low += 0.42 * (saw + 0.12 * r.uniform(-1, 1) - low)
+            out.append(low * min(1.0, t / 0.03) * min(1.0, (n - i) / (0.03 * SR)))
+        return out
+
+    for bar, chord in enumerate(bars):
+        at = bar * 2 * beat
+        a, b, c = chords[chord]
+        second = bar >= 16
+        for k, n in ((0, a), (1, c if bar % 2 == 0 else a)):  # somebody's boot, and a bass with two strings
+            play(tone(0.5, hz(n + "2"), decay=6, fm=1.6, ratio=1, fm_decay=12), at + k * beat, 0.45, 0.42)
+            play(tone(0.18, 95, 55, decay=20), at + k * beat, 0.5, 0.5 if k == 0 else 0.35)
+            play(noise(r, 0.05, 500, 200, 1, "low", decay=50), at + k * beat, 0.5, 0.5)
+        for k in (0, 1):  # um-pa-pa
+            for j in (1, 2):
+                for n, pan in ((b, 0.25), (c, 0.35)):
+                    play(squeeze(e * 0.62, hz(n + "3")), at + k * beat + j * e, pan, 0.075 if j == 1 else 0.055)
+        for k in range(6):  # spoons
+            if k in (0, 2, 3, 5) or bar % 4 == 3:
+                play(tone(0.05, 2300, 2100, decay=70, attack=0.001, fm=1.5, ratio=1.6), at + k * e + r.uniform(0, 0.008), 0.8, 0.1 if k % 3 == 0 else 0.055)
+        if bar % 2:
+            play(noise(r, 0.16, 3600, 2500, 2, decay=24), at + beat, 0.62, 0.12)  # hands
+        notes = one[bar % 16].split()
+        for k, n in enumerate(notes):
+            if n == "-":
+                continue
+            long = 1
+            while k + long < 6 and notes[k + long] == "-":
+                long += 1
+            when = at + k * e + r.uniform(0, 0.012)
+            if second:
+                play(fiddle(long * e * 0.96, hz(n)), when, 0.68, 0.2)
+                if bar % 4 < 2:
+                    play(squeeze(long * e * 0.9, hz(n) / 2), when, 0.3, 0.07)
+            else:
+                play(squeeze(long * e * 0.92, hz(n)), when, 0.4, 0.115)
+    return [reverb(left, 0.16, 0.7, 0, True), reverb(right, 0.16, 0.7, 23, True)]
+
+
 SOUNDS = {f.__name__: (f, p) for f, p in (
+    (voyage, .7), (clink, .4), (card, .35), (dice, .6), (mole, .6), (cluck, .45), (squawk, .6), (snore, .5), (scrub, .3), (reel, .4), (plop, .5), (leviathan, .85), (surf, .5), (tavern, .6),
+    (horn, .6), (pachin, .45), (tumble, .85), (groan, .9),
     (cast_fireball, .7), (hit_fireball, .9), (cast_ice, .55), (hit_ice, .7), (lightning, .9), (shield, .6),
     (heal, .6), (hotfoot, .65), (cheer, .7), (blink, .65), (ready, .45), (critical, .55), (cast_spark, .5), (hit_spark, .55), (fire_ring, .75), (ice_wall, .75),
     (skate, .5), (pickup, .6), (cast_boulder, .7), (hit_boulder, .9), (stone_skin, .7), (quake, .9),

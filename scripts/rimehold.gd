@@ -241,6 +241,7 @@ func _bridge(root: Node3D, side: float) -> void:
 		root.add_child(stone)
 		_add(stone, BoxMesh.new(), _wall, Vector3.ZERO, Vector3.ZERO, Vector3(_rng.randf_range(1.0, 2.8), _rng.randf_range(0.5, 1.1), _rng.randf_range(0.9, 2.2)))
 		_drifting.append(stone)
+		_carry_wear(stone)
 	# One leg reaches down to the sea
 	_add(root, _cone(2.1, 2.9, 33.0, 6), _rock, Vector3(0, -17.4, 22.0 * side))
 	for x: float in [-1.0, 1.0]:

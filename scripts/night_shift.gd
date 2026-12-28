@@ -573,6 +573,8 @@ func _pot_hit(left: float, from: Vector3) -> void:
 @rpc("authority", "call_local", "reliable")
 func _wave_comes(number: int, tolls: int) -> void:
 	wave = number
+	if number == 3:
+		game.did("night")
 	resting = false
 	_put_away()
 	(game.arena as NightGarden).open_cart(false)

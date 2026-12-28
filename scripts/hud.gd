@@ -10,7 +10,7 @@ const INK := Color(0.16, 0.07, 0.05)
 
 var _under := CanvasLayer.new()  # below the pixel filter, so it gets the same big pixels as the world
 var _game_ui: Control
-var _waiting: ColorRect
+var _waiting := Voyage.new()  # between worlds, and on the way to a friend
 var _pause: ColorRect
 var _leave_button: Button
 var _crosshair: ShapeView
@@ -40,13 +40,15 @@ func _ready() -> void:
 	RenderingServer.frame_pre_draw.connect(_fit_lens)
 	_build_game_ui()
 	_build_pause()
-	_waiting = _full(_under, ColorRect.new())
-	_waiting.material = ShaderMaterial.new()
-	_waiting.material.shader = preload("res://shaders/tunnel.gdshader")
-	_waiting.hide()
+	var between := CanvasLayer.new()  # below the lens, so it is on the same tape as the rest
+	between.layer = -3
+	_picture.view.add_child(between)
+	_waiting.game = game
+	_full(between, _waiting)
 
 
 func _process(_delta: float) -> void:
+	_under.visible = not _waiting.visible
 	var me := game.local_player()
 	if me == null:
 		return
@@ -84,7 +86,7 @@ func _fit_lens() -> void:
 
 ## On the way to a friend there is no mage to listen to the keys.
 func _unhandled_input(event: InputEvent) -> void:
-	if _waiting.visible and event.is_action_pressed("ui_cancel"):
+	if _waiting.calling() and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		leave_pressed.emit()
 
@@ -120,11 +122,21 @@ func set_reading(on: bool) -> void:
 func show_waiting() -> void:
 	_game_ui.hide()
 	_pause.hide()
-	_waiting.show()
+	_waiting.call_friend()
+
+
+## Another world is being built: three seconds of light, until you are there.
+func set_off() -> void:
+	_waiting.set_off()
+
+
+## How long that still takes. You cannot do anything until then.
+func on_the_way() -> float:
+	return _waiting.left()
 
 
 func show_game() -> void:
-	_waiting.hide()
+	_waiting.arrive()
 	_game_ui.show()
 	_leave_button.text = "Go home" if not game.in_lair or game.visiting() else "Stop playing"
 
@@ -169,6 +181,7 @@ func show_letter(text: String) -> void:
 	_letter.position = Vector3(0, 1.2, -1.0)
 	_letter.rotation_degrees.z = 14.0
 	var fall := _letter.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	fall.tween_interval(on_the_way() + 0.01)
 	fall.tween_property(_letter, "position:y", 0.3, 0.6)
 	fall.parallel().tween_property(_letter, "rotation_degrees:z", -2.0, 0.6)
 	fall.tween_property(_letter, "position:y", 1.2, 0.5).set_delay(3.5).set_ease(Tween.EASE_IN)

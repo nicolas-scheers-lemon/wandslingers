@@ -4,6 +4,7 @@ shader_type spatial;
 
 uniform vec3 color : source_color = vec3(0.5);
 uniform float rough = 0.9;
+uniform float lit = 0.0;  // shines a little by itself, for things you have to find in the dark
 uniform int kind = 0;  // 0 matted fur, 1 blotchy skin, 2 scratched shell, 3 scuffed leather and felt, 4 a tired eye
 
 varying vec3 place;
@@ -46,4 +47,5 @@ void fragment() {
 	}
 	ALBEDO = kind == 4 ? c : c * vec3(0.96, 0.9, 0.81) * (kind == 3 ? 0.82 : 1.0);
 	ROUGHNESS = shine;
+	EMISSION = ALBEDO * lit;
 }
