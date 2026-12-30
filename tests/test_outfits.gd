@@ -11,7 +11,7 @@ var failed := false
 
 func _initialize() -> void:
 	create_timer(50.0).timeout.connect(quit.bind(2))
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	Profile.forget(SAVE)
 	game = load("res://scenes/main.tscn").instantiate()
 	game.profile = Profile.new(SAVE, true)
 	root.add_child(game)
@@ -103,7 +103,7 @@ func _initialize() -> void:
 	game.leave("")
 	await create_timer(0.3).timeout
 	_check("and back home", game.local_player().model.worn.hat == "top_hat")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	Profile.forget(SAVE)
 	quit(1 if failed else 0)
 
 

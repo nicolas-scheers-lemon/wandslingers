@@ -183,6 +183,13 @@ func _whole_file() -> ConfigFile:
 	return null
 
 
+## As if nobody ever played: the save, and what is kept beside it.
+static func forget(path: String) -> void:
+	for end: String in ["", ".new", ".old"]:
+		if FileAccess.file_exists(path + end):
+			DirAccess.remove_absolute(path + end)
+
+
 func _load() -> void:
 	if not _saving:
 		return

@@ -2,7 +2,7 @@ class_name Animals
 ## The witch's animals a mage can be: head, paws and tail. Looks only, like the clothes.
 ## Heads are built round (0, 0, 0), facing -Z, and leave room on top for a hat.
 
-const KINDS: Array[String] = ["cat", "fox", "wolf", "toad", "raven", "barn_owl", "hare", "bat", "goat", "bug"]
+const KINDS: Array[String] = ["cat", "fox", "wolf", "toad", "raven", "barn_owl", "hare", "bat", "goat", "bug", "shrimp"]
 
 const DATA := {
 	"cat": {"fur": Color(0.13, 0.11, 0.16), "light": Color(0.24, 0.21, 0.28), "dark": Color(0.08, 0.07, 0.1), "eye": Color(0.95, 0.8, 0.2)},
@@ -15,6 +15,7 @@ const DATA := {
 	"bat": {"fur": Color(0.33, 0.21, 0.29), "light": Color(0.55, 0.38, 0.44), "dark": Color(0.2, 0.12, 0.18), "eye": Color(0.9, 0.3, 0.25)},
 	"goat": {"fur": Color(0.72, 0.65, 0.55), "light": Color(0.95, 0.92, 0.86), "dark": Color(0.36, 0.27, 0.22), "eye": Color(0.95, 0.72, 0.25)},
 	"bug": {"fur": Color(0.12, 0.36, 0.42), "light": Color(0.75, 1.0, 0.3), "dark": Color(0.09, 0.13, 0.2), "eye": Color(0.75, 0.35, 0.9)},
+	"shrimp": {"fur": Color(0.93, 0.42, 0.34), "light": Color(1.0, 0.78, 0.66), "dark": Color(0.66, 0.17, 0.17), "eye": Color(0.25, 0.8, 0.75)},
 	"dummy": {"fur": Color(0.78, 0.66, 0.42), "light": Color(0.85, 0.74, 0.5), "dark": Color(0.35, 0.22, 0.14), "eye": Color(0.1, 0.08, 0.08)},
 }
 
@@ -145,6 +146,27 @@ static func build_head(head: Node3D, kind: String) -> void:
 				_put(head, _ball(0.036), _glow(c.light, 0.7), Vector3(side * 0.44, 0.42, -0.42))
 				_rope(head, dark, [Vector3(side * 0.09, -0.12, -0.2), Vector3(side * 0.1, -0.16, -0.28), Vector3(side * 0.03, -0.165, -0.33)], [0.035, 0.028, 0.008])  # pincers
 			_eyes(head, c.eye, Vector3(0.16, 0.03, -0.16), 0.13, shell)
+		"shrimp":
+			_put(head, _ball(0.25), fur, Vector3(0, -0.01, 0.01), Vector3.ZERO, Vector3(0.94, 0.88, 1.08))
+			for side: float in [-1.0, 1.0]:  # the edges of its armour
+				_put(head, _ball(0.2), light, Vector3(side * 0.075, -0.075, 0.03), Vector3(0, 0, side * 24), Vector3(0.92, 0.78, 1.1))
+			_put(head, _ball(0.13), fur, Vector3(0, -0.055, -0.2), Vector3.ZERO, Vector3(0.95, 0.85, 1.1))
+			# The saw on its nose
+			_rope(head, dark, [Vector3(0, 0.05, -0.2), Vector3(0, 0.075, -0.36), Vector3(0, 0.14, -0.52)], [0.05, 0.032, 0.006])
+			for i in 4:
+				_put(head, _tube(0.0, 0.017, 0.055), dark, Vector3(0, 0.103 + 0.012 * i * i * 0.6, -0.25 - 0.06 * i), Vector3(-22, 0, 0), Vector3(0.6, 1, 1))
+			for side: float in [-1.0, 1.0]:
+				# Feelers: one pair short, and one that goes on and on. The left one has had a knock.
+				_rope(head, dark, [Vector3(side * 0.04, -0.05, -0.31), Vector3(side * 0.08, -0.09, -0.43), Vector3(side * 0.14, -0.07, -0.53)], [0.018, 0.013, 0.007])
+				var long: Array = [Vector3(side * 0.09, -0.07, -0.28), Vector3(side * 0.24, -0.05, -0.42), Vector3(side * 0.42, 0.07, -0.4), Vector3(side * 0.55, 0.26, -0.2), Vector3(side * 0.61, 0.42, 0.1), Vector3(side * 0.6, 0.46, 0.4)]
+				if side < 0.0:
+					long[4] = Vector3(-0.72, 0.3, 0.02)
+					long[5] = Vector3(-0.78, 0.06, 0.16)
+				_rope(head, dark, long, [0.026, 0.021, 0.017, 0.014, 0.011, 0.006])
+				for i in 3:  # a moustache of little legs
+					_rope(head, light, [Vector3(side * (0.035 + 0.035 * i), -0.13, -0.26 + 0.035 * i), Vector3(side * (0.07 + 0.05 * i), -0.2, -0.31 + 0.04 * i), Vector3(side * (0.045 + 0.055 * i), -0.27, -0.29 + 0.04 * i)], [0.019, 0.015, 0.005])
+				_put(head, _tube(0.055, 0.07, 0.12), fur, Vector3(side * 0.165, 0.035, -0.12), Vector3(-40, 0, side * -42))  # eyes on stalks
+			_eyes(head, c.eye, Vector3(0.205, 0.06, -0.175), 0.108, fur)
 		_:  # a sack with buttons sewn on
 			_skull(head, fur)
 			var thread := _fur(c.dark)
@@ -178,9 +200,22 @@ static func build_tail(body: Node3D, kind: String) -> Node3D:
 		"goat":
 			_rope(tail, fur, [Vector3(0, 0, 0), Vector3(0, -0.18, 0.28), Vector3(0, -0.02, 0.4)], [0.05, 0.075, 0.03])
 		"bug":  # a firefly's
-			var parts: Array = [_fur(c.fur, 0.35, 2), _fur(c.dark, 0.35, 2), _glow(c.light, 0.8), _glow(c.light, 0.8)]
-			for i in 4:
-				_put(tail, _ball([0.12, 0.14, 0.13, 0.09][i]), parts[i], Vector3(0, -0.24 - 0.075 * i, 0.2 + 0.1 * i), Vector3(-38, 0, 0), Vector3(1, 0.85, 0.75))
+			var parts: Array = [_fur(c.fur, 0.35, 2), _fur(c.dark, 0.35, 2), _glow(c.light, 0.8)]
+			var spine := [Vector3(0, -0.06, 0.06), Vector3(0, -0.2, 0.17), Vector3(0, -0.32, 0.31), Vector3(0, -0.42, 0.45), Vector3(0, -0.48, 0.54)]
+			var sizes := [Vector2(0.09, 0.08), Vector2(0.125, 0.105), Vector2(0.14, 0.12), Vector2(0.115, 0.1), Vector2(0.06, 0.05)]
+			for i in 3:
+				_put(tail, Hull.loft(spine, sizes, 12, [0.0, 0.375, 0.5][i], [0.375, 0.5, 1.0][i]), parts[i], Vector3.ZERO)
+		"shrimp":  # one long tail, striped, with a fan at the end
+			var spine := [Vector3(0, -0.02, 0.04), Vector3(0, -0.17, 0.16), Vector3(0, -0.28, 0.33), Vector3(0, -0.29, 0.52), Vector3(0, -0.17, 0.7)]
+			var sizes := [Vector2(0.14, 0.13), Vector2(0.142, 0.138), Vector2(0.125, 0.122), Vector2(0.095, 0.09), Vector2(0.055, 0.045)]
+			for i in 8:
+				_put(tail, Hull.loft(spine, sizes, 14, i / 8.0, (i + 1) / 8.0), hide(kind, "light") if i % 2 else fur, Vector3.ZERO)
+			for i in 4:  # and little legs under it
+				for side: float in [-1.0, 1.0]:
+					_put(tail, _tube(0.02, 0.005, 0.1), hide(kind, "dark"), Vector3(side * (0.07 - 0.008 * i), -0.36 - [0.0, 0.05, 0.055, 0.03][i], 0.25 + 0.09 * i), Vector3(-20, 0, side * 14), Vector3(1, 1, 0.6))
+			for i in 5:
+				var blade := _pivot(tail, Vector3(0, -0.16, 0.7), Vector3(-48, (i - 2) * 33, 0))
+				_put(blade, _ball(0.075), hide(kind, "dark") if i % 2 else fur, Vector3(0, 0, 0.12), Vector3.ZERO, Vector3(0.72, 0.2, 1.9))
 		_:
 			tail.free()
 			return null
@@ -329,7 +364,7 @@ static func _fur(color: Color, roughness := 0.9, kind := 0) -> ShaderMaterial:
 
 ## What an animal is covered in; which is fur, light or dark.
 static func hide(kind: String, which: String) -> ShaderMaterial:
-	return _fur(DATA[kind][which], 0.55 if kind == "toad" else 0.9, {"toad": 1, "bug": 2, "dummy": 3}.get(kind, 0))
+	return _fur(DATA[kind][which], {"toad": 0.55, "shrimp": 0.4}.get(kind, 0.9), {"toad": 1, "bug": 2, "shrimp": 2, "dummy": 3}.get(kind, 0))
 
 
 static func _wet(color: Color) -> StandardMaterial3D:

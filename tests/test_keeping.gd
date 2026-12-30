@@ -24,9 +24,7 @@ func _initialize() -> void:
 
 
 func _tidy() -> void:
-	for end in ["", ".new", ".old"]:
-		if FileAccess.file_exists(SAVE + end):
-			DirAccess.remove_absolute(SAVE + end)
+	Profile.forget(SAVE)
 
 
 func _saving() -> void:

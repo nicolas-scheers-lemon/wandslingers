@@ -43,9 +43,7 @@ func _ready() -> void:
 		LairPlace.part(arm, LairPlace.cone(0.07, 0.1, 0.42, 7), skin, Vector3(0, -0.2, 0))
 		LairPlace.part(arm, LairPlace.ball(7), skin, Vector3(0, -0.43, 0), Vector3.ZERO, Vector3(0.19, 0.2, 0.17))
 	LairPlace.part(_arms[0], LairPlace.cone(0.03, 0.03, 0.26, 6), LairPlace.paint(Color(0.95, 0.94, 0.88), 0.2), Vector3(0, -0.52, -0.1), Vector3(70, 0, 0))  # chalk
-	LairPlace.part(self, LairPlace.cone(0.11, 0.17, 0.4, 8), skin, Vector3(0, 1.28, -0.1), Vector3(-10, 0, 0))
-	for y in 3:  # too much neck for one tortoise
-		LairPlace.part(self, LairPlace.cone(0.15, 0.17, 0.04, 8), belly, Vector3(0, 1.2 + 0.09 * y, -0.085 - 0.015 * y), Vector3(-10, 0, 0))
+	LairPlace.part(self, Hull.loft([Vector3(0, 1.05, -0.05), Vector3(0, 1.22, -0.1), Vector3(0, 1.38, -0.13), Vector3(0, 1.54, -0.17)], [Vector2(0.24, 0.2), Vector2(0.165, 0.15), Vector2(0.135, 0.13), Vector2(0.15, 0.15)], 12), skin, Vector3.ZERO)  # too much neck for one tortoise
 	_head.position = Vector3(0, 1.52, -0.16)
 	add_child(_head)
 	LairPlace.part(_head, LairPlace.ball(10), skin, Vector3(0, 0.05, -0.04), Vector3.ZERO, Vector3(0.44, 0.42, 0.5))

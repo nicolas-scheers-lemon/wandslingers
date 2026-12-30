@@ -161,20 +161,24 @@ func _build_lantern() -> void:
 	var gold := _plain(Color(0.9, 0.65, 0.2), 0.3)
 	_head = _pivot(_body, Vector3(0, 0.46, 0))
 	_mouth = _pivot(_body, Vector3(0, 0.42, 0.22))
-	for i in 5:  # folds of paper round hoops
-		var wide: float = [0.42, 0.44, 0.44, 0.42, 0.38][i]
-		var paper: Material = _front if i < 3 else red
-		_part(_head, _cone(wide, wide - 0.045, 0.065, 14), paper, Vector3(0, 0.0325 + i * 0.13, 0))
-		_part(_head, _cone(wide - 0.045, wide, 0.065, 14), paper, Vector3(0, 0.0975 + i * 0.13, 0))
-	_part(_head, _cone(0.27, 0.29, 0.1, 14), wood, Vector3(0, 0.7, 0))
-	for i in 2:
-		var wide: float = [0.41, 0.37][i]
-		var paper: Material = red
-		_part(_mouth, _cone(wide - 0.045, wide, 0.065, 14), paper, Vector3(0, -0.0325 - i * 0.13, -0.22))
-		_part(_mouth, _cone(wide, wide - 0.045, 0.065, 14), paper, Vector3(0, -0.0975 - i * 0.13, -0.22))
+	# Paper pulled tight over bamboo hoops. The hoops only show as thin lines.
+	var hoop := _plain(Color(0.62, 0.36, 0.2), 0.25)
+	var hoop_red := _plain(Color(0.36, 0.02, 0.02), 0.1)
+	var tall := [Vector3(0, 0.001, 0), Vector3(0, 0.17, 0), Vector3(0, 0.34, 0), Vector3(0, 0.51, 0), Vector3(0, 0.67, 0)]
+	var wide := [Vector2.ONE * 0.415, Vector2.ONE * 0.44, Vector2.ONE * 0.435, Vector2.ONE * 0.385, Vector2.ONE * 0.29]
+	_part(_head, Hull.loft(tall, wide, 18, 0.0, 0.625, Callable(), false, false), _front, Vector3.ZERO)
+	_part(_head, Hull.loft(tall, wide, 18, 0.625, 1.0, Callable(), false, false), red, Vector3.ZERO)
+	for at: float in [0.11, 0.22, 0.33, 0.42, 0.52, 0.61]:
+		_part(_head, _hoop(_girth(tall, wide, at)), hoop if at < 0.4 else hoop_red, Vector3(0, at, 0))
+	_part(_head, _cone(0.27, 0.32, 0.1, 18), wood, Vector3(0, 0.69, 0))
+	var deep := [Vector3(0, -0.27, -0.22), Vector3(0, -0.14, -0.22), Vector3(0, -0.001, -0.22)]
+	var girth := [Vector2.ONE * 0.27, Vector2.ONE * 0.365, Vector2.ONE * 0.41]
+	_part(_mouth, Hull.loft(deep, girth, 18, 0.0, 1.0, Callable(), false, false), red, Vector3.ZERO)
+	for at: float in [-0.08, -0.18]:
+		_part(_mouth, _hoop(_girth(deep, girth, at)), hoop_red, Vector3(0, at, -0.22))
 	_part(_mouth, _cone(0.36, 0.36, 0.02, 14), _plain(Color(0.1, 0.0, 0.01)), Vector3(0, 0.005, -0.22))
 	_part(_head, _cone(0.36, 0.36, 0.02, 14), _plain(Color(0.1, 0.0, 0.01)), Vector3(0, -0.005, 0))
-	_part(_mouth, _cone(0.27, 0.25, 0.1, 14), wood, Vector3(0, -0.31, -0.22))
+	_part(_mouth, _cone(0.3, 0.25, 0.1, 18), wood, Vector3(0, -0.29, -0.22))
 	_part(_mouth, _ball(), gold, Vector3(0, -0.4, -0.22), Vector3.ZERO, Vector3.ONE * 0.1)
 	_part(_mouth, _cone(0.03, 0.07, 0.3, 6), red, Vector3(0, -0.57, -0.22))
 	_tongue = _pivot(_mouth, Vector3(0, 0.03, -0.5))
@@ -198,6 +202,24 @@ func _build_lantern() -> void:
 	_light.omni_range = 5.0
 	_light.position = Vector3(0, 0.4, -0.7)
 	_body.add_child(_light)
+
+
+static func _hoop(radius: float) -> TorusMesh:
+	var m := TorusMesh.new()
+	m.inner_radius = radius - 0.008
+	m.outer_radius = radius + 0.005
+	m.rings = 18
+	m.ring_segments = 4
+	return m
+
+
+## How wide the paper is at this height.
+static func _girth(spine: Array, sizes: Array, at: float) -> float:
+	for i in spine.size() - 1:
+		if at <= spine[i + 1].y:
+			var part: float = (at - spine[i].y) / (spine[i + 1].y - spine[i].y)
+			return (sizes[i] as Vector2).cubic_interpolate(sizes[i + 1], sizes[maxi(i - 1, 0)], sizes[mini(i + 2, sizes.size() - 1)], part).x
+	return sizes[-1].x
 
 
 func _move_lantern(quick: float, now: float) -> void:
@@ -295,9 +317,9 @@ func _build_oni() -> void:
 	var iron := _hide(Color(0.2, 0.2, 0.24), 2)
 	for side: float in [-1.0, 1.0]:
 		var hip := _pivot(_body, Vector3(0.36 * side, 1.12, 0))
-		_part(hip, _cone(0.27, 0.2, 0.6, 9), skin, Vector3(0, -0.27, 0))
+		_part(hip, Hull.limb(Vector3(0, 0.1, 0), Vector3(0, -0.6, 0), [0.27, 0.3, 0.25, 0.18], 12), skin, Vector3.ZERO)
 		var knee := _pivot(hip, Vector3(0, -0.55, 0))
-		_part(knee, _cone(0.2, 0.15, 0.5, 9), skin, Vector3(0, -0.22, 0))
+		_part(knee, Hull.loft([Vector3(0, 0.04, 0), Vector3(0, -0.14, 0.03), Vector3(0, -0.32, 0.01), Vector3(0, -0.46, 0)], [Vector2(0.17, 0.18), Vector2(0.185, 0.21), Vector2(0.14, 0.15), Vector2(0.13, 0.14)], 12), skin, Vector3.ZERO)
 		_part(knee, _ball(), skin, Vector3(0, -0.47, -0.13), Vector3.ZERO, Vector3(0.38, 0.24, 0.62))
 		for k in 3:
 			_part(knee, _cone(0.0, 0.05, 0.16, 5), horn, Vector3((k - 1) * 0.11, -0.52, -0.44), Vector3(-100, 0, 0))
@@ -309,17 +331,15 @@ func _build_oni() -> void:
 		_part(_body, BoxMesh.new(), hair, Vector3(sin(angle) * 0.63, 1.12, cos(angle) * 0.63), Vector3(14, rad_to_deg(angle), 12), Vector3(0.09, 0.34, 0.04))
 		_part(_body, _cone(0.16, 0.0, 0.3, 4), tiger, Vector3(sin(angle + 0.3) * 0.62, 0.76, cos(angle + 0.3) * 0.62), Vector3.ZERO, Vector3(1, 1, 0.5))
 	_chest = _pivot(_body, Vector3(0, 1.3, 0))
-	_part(_chest, _ball(), skin, Vector3(0, 0.22, -0.1), Vector3.ZERO, Vector3(1.25, 0.95, 1.12))
-	_part(_chest, _ball(), skin, Vector3(0, 0.75, 0), Vector3.ZERO, Vector3(1.6, 0.95, 0.95))
-	for side: float in [-1.0, 1.0]:
-		_part(_chest, _ball(), dark, Vector3(0.3 * side, 0.72, -0.36), Vector3.ZERO, Vector3(0.6, 0.42, 0.3))
+	# From the belt to the neck in one piece: a hard belly, a broad chest, and shoulders that run up into the neck
+	_part(_chest, Hull.loft([Vector3(0, -0.25, 0), Vector3(0, 0.08, -0.05), Vector3(0, 0.4, -0.03), Vector3(0, 0.72, 0.0), Vector3(0, 0.98, 0.03), Vector3(0, 1.24, -0.08)],
+		[Vector2(0.54, 0.44), Vector2(0.56, 0.5), Vector2(0.62, 0.46), Vector2(0.8, 0.46), Vector2(0.62, 0.36), Vector2(0.27, 0.26)], 24, 0.0, 1.0, _brawn), skin, Vector3.ZERO)
 	for i in 9:  # a string of beads that glow while it lives
 		var angle := -1.25 + 2.5 * i / 8.0
 		var bead := _part(_chest, _ball(), _plain(Color(1.0, 0.45, 0.1), 1.8), Vector3(sin(angle) * 0.52, 0.98 - cos(angle) * 0.42, -0.36 - cos(angle) * 0.16), Vector3.ZERO, Vector3.ONE * 0.17)
 		_beads.append(bead)
 	_head = _pivot(_chest, Vector3(0, 1.2, -0.22))
-	_part(_head, _ball(), skin, Vector3(0, 0.12, 0), Vector3.ZERO, Vector3(0.72, 0.68, 0.66))
-	_part(_head, _ball(), skin, Vector3(0, -0.12, -0.12), Vector3.ZERO, Vector3(0.62, 0.36, 0.56))
+	_part(_head, Hull.loft([Vector3(0, -0.2, -0.15), Vector3(0, -0.06, -0.09), Vector3(0, 0.14, -0.01), Vector3(0, 0.32, 0.02)], [Vector2(0.24, 0.22), Vector2(0.32, 0.3), Vector2(0.36, 0.33), Vector2(0.26, 0.26)], 16), skin, Vector3.ZERO)
 	_part(_head, _ball(), dark, Vector3(0, 0.08, -0.36), Vector3.ZERO, Vector3(0.24, 0.17, 0.18))
 	_part(_head, BoxMesh.new(), _plain(Color(0.06, 0.01, 0.02)), Vector3(0, -0.13, -0.37), Vector3(-6, 0, 0), Vector3(0.4, 0.12, 0.08))
 	for i in 12:
@@ -332,10 +352,10 @@ func _build_oni() -> void:
 		_part(_head, BoxMesh.new(), hair, Vector3(0.17 * side, 0.29, -0.32), Vector3(0, 0, 24 * side), Vector3(0.28, 0.09, 0.1))
 		_part(_head, _cone(0.0, 0.08, 0.3, 5), skin, Vector3(0.4 * side, 0.12, 0), Vector3(0, 0, -70 * side), Vector3(1, 1, 0.5))
 		var arm := _pivot(_chest, Vector3(0.82 * side, 0.85, 0))
-		_part(arm, _ball(), skin, Vector3(0, -0.02, 0), Vector3.ZERO, Vector3(0.52, 0.5, 0.52))
-		_part(arm, _cone(0.21, 0.17, 0.66, 9), skin, Vector3(0, -0.34, 0))
+		_part(arm, Hull.loft([Vector3(-0.2 * side, 0.1, 0), Vector3(-0.03 * side, 0.02, 0), Vector3(0, -0.24, -0.01), Vector3(0, -0.46, -0.02), Vector3(0, -0.7, 0)],
+			[Vector2(0.17, 0.2), Vector2(0.23, 0.25), Vector2(0.21, 0.22), Vector2(0.185, 0.21), Vector2(0.15, 0.15)], 14), skin, Vector3.ZERO)
 		var elbow := _pivot(arm, Vector3(0, -0.66, 0))
-		_part(elbow, _cone(0.19, 0.15, 0.6, 9), skin, Vector3(0, -0.28, 0))
+		_part(elbow, Hull.limb(Vector3(0, 0.03, 0), Vector3(0, -0.6, 0), [0.15, 0.19, 0.165, 0.13], 12), skin, Vector3.ZERO)
 		_part(elbow, _cone(0.21, 0.21, 0.18, 9), iron, Vector3(0, -0.42, 0))
 		_part(elbow, _ball(), skin, Vector3(0, -0.66, 0), Vector3.ZERO, Vector3(0.36, 0.34, 0.36))
 		_arms.append(arm)
@@ -354,6 +374,19 @@ func _build_oni() -> void:
 	_light.omni_range = 5.0
 	_light.position = Vector3(0, 2.2, -1.1)
 	_body.add_child(_light)
+
+
+## Muscle: two slabs of chest with a groove between, a spine down the back, and ridges over the belly.
+static func _brawn(along: float, around: float) -> float:
+	var much := 1.0
+	for side: float in [-1.0, 1.0]:
+		much += 0.13 * Hull.bump(along, around, 0.6, 0.55 * side, 0.11, 0.42)
+		much += 0.07 * Hull.bump(along, around, 0.62, PI - 0.6 * side, 0.16, 0.4)
+		for row in 2:
+			much += 0.035 * Hull.bump(along, around, 0.2 + 0.13 * row, 0.24 * side, 0.045, 0.2)
+	much -= 0.05 * Hull.bump(along, around, 0.45, 0.0, 0.3, 0.12)
+	much -= 0.08 * Hull.bump(along, around, 0.55, PI, 0.4, 0.2)
+	return much
 
 
 func _move_oni(delta: float, speed: float, quick: float) -> void:
@@ -458,8 +491,8 @@ func _build_cat() -> void:
 	var red := _hide(Color(0.72, 0.1, 0.1), 3)
 	var gold := _hide(Color(0.95, 0.68, 0.2), 2)
 	var black := _plain(Color(0.04, 0.03, 0.05))
-	_part(_body, _ball(), white, Vector3(0, 0.95, 0.08), Vector3.ZERO, Vector3(2.0, 2.0, 1.85))
-	_part(_body, _ball(), white, Vector3(0, 0.45, 0), Vector3.ZERO, Vector3(2.15, 1.0, 2.0))
+	_part(_body, Hull.loft([Vector3(0, 0.03, 0.02), Vector3(0, 0.1, 0.02), Vector3(0, 0.45, 0.03), Vector3(0, 0.95, 0.06), Vector3(0, 1.4, 0.05), Vector3(0, 1.8, 0.0)],
+		[Vector2(0.1, 0.1), Vector2(0.86, 0.8), Vector2(1.08, 1.0), Vector2(1.02, 0.95), Vector2(0.84, 0.8), Vector2(0.66, 0.62)], 20), white, Vector3.ZERO)
 	_part(_body, _ball(), _hide(Color(0.75, 0.42, 0.14), 2), Vector3(0.55, 1.15, 0.45), Vector3.ZERO, Vector3(1.0, 1.0, 1.1))
 	for side: float in [-1.0, 1.0]:
 		_part(_body, _ball(), white, Vector3(0.52 * side, 0.2, -0.82), Vector3.ZERO, Vector3(0.62, 0.42, 0.8))
@@ -564,15 +597,15 @@ func _build_fox() -> void:
 	var black := _hide(Color(0.1, 0.08, 0.12), 0)
 	var gold := _plain(Color(0.6, 0.42, 0.12), 0.2)
 	_chest = _pivot(_body, Vector3(0, 1.1, 0))
-	_part(_chest, _ball(), white, Vector3(0, 0.12, -0.32), Vector3(-24, 0, 0), Vector3(0.62, 0.78, 0.8))
-	_part(_chest, _ball(), white, Vector3(0, 0.0, 0.22), Vector3.ZERO, Vector3(0.52, 0.55, 1.1))
+	_part(_chest, Hull.loft([Vector3(0, 0.02, 0.76), Vector3(0, 0.03, 0.5), Vector3(0, 0.06, 0.1), Vector3(0, 0.06, -0.3), Vector3(0, 0.22, -0.52), Vector3(0, 0.44, -0.56)],
+		[Vector2(0.17, 0.18), Vector2(0.27, 0.27), Vector2(0.23, 0.22), Vector2(0.3, 0.33), Vector2(0.27, 0.27), Vector2(0.21, 0.2)], 16), white, Vector3.ZERO)
 	_part(_chest, _cone(0.3, 0.34, 0.12, 12), red, Vector3(0, 0.42, -0.5), Vector3(-38, 0, 0))
 	_part(_chest, _ball(), gold, Vector3(0, 0.27, -0.8), Vector3.ZERO, Vector3.ONE * 0.12)  # its bell
 	for side: float in [-1.0, 1.0]:
 		for z: float in [-0.42, 0.55]:
 			var leg := _pivot(_chest, Vector3(0.2 * side, -0.1, z))
-			_part(leg, _ball(), white, Vector3(0, -0.1, 0), Vector3.ZERO, Vector3(0.25, 0.44, 0.32 if z < 0.0 else 0.44))
-			_part(leg, _cone(0.12, 0.07, 0.5, 7), white, Vector3(0, -0.28, 0))
+			var thick := 0.15 if z < 0.0 else 0.21
+			_part(leg, Hull.loft([Vector3(-0.05 * side, 0.1, 0), Vector3(0, -0.08, 0), Vector3(0, -0.3, 0), Vector3(0, -0.53, 0)], [Vector2(0.1, thick * 0.8), Vector2(0.115, thick), Vector2(0.09, 0.115), Vector2(0.07, 0.07)], 10), white, Vector3.ZERO)
 			var knee := _pivot(leg, Vector3(0, -THIGH, 0))
 			_part(knee, _cone(0.075, 0.05, SHIN, 7), black, Vector3(0, -SHIN / 2.0, 0))
 			var paw := _pivot(knee, Vector3(0, -SHIN, 0))
@@ -593,13 +626,15 @@ func _build_fox() -> void:
 		_eyes.append(_part(_head, _ball(), _plain(Color(0.1, 0.5, 1.0), 0.9), Vector3(0.14 * side, 0.135, -0.235), Vector3(0, -24 * side, 30 * side), Vector3(0.18, 0.08, 0.08)))
 		for k in 2:  # painted cheeks
 			_part(_head, BoxMesh.new(), red, Vector3(0.21 * side, 0.02 - 0.06 * k, -0.17), Vector3(0, 40 * side, 14 * side), Vector3(0.13, 0.025, 0.02))
+	var tufts: Array[Mesh] = []  # the same for all nine
+	for fat: Array in [[0.05, 0.085, 0.12], [0.12, 0.15, 0.175], [0.175, 0.185, 0.18], [0.18, 0.165, 0.135], [0.135, 0.095, 0.02]]:
+		tufts.append(Hull.limb(Vector3.ZERO, Vector3(0, 0, 0.325 if tufts.size() < 4 else 0.4), fat, 10, true))
 	for i in 9:
 		var links: Array[Node3D] = []
 		var on: Node3D = _pivot(_chest, Vector3(0, 0.1, 0.72))
 		links.append(on)
 		for k in 5:
-			var fat: float = [0.13, 0.2, 0.25, 0.22, 0.12][k]
-			var tuft := _part(on, _ball(), white if k < 4 else _plain(Color(0.2, 0.5, 1.0), 0.6), Vector3(0, 0, 0.17), Vector3.ZERO, Vector3(fat * 1.5, fat * 1.5, 0.46))
+			var tuft := _part(on, tufts[k], white if k < 4 else _plain(Color(0.2, 0.5, 1.0), 0.6), Vector3.ZERO)
 			if k == 4:
 				_tips.append(tuft)
 			if k < 4:

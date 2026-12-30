@@ -26,8 +26,9 @@ func _build() -> void:
 	for at: Vector2 in [Vector2(-wide, -0.62), Vector2(wide, -0.62), Vector2(-wide, 0.68), Vector2(wide, 0.68)]:
 		var hip := _pivot(_body, Vector3(at.x, 1.0, at.y))
 		var thick := (0.13 if wolf else 0.17) * (1.0 if at.y < 0.0 else 1.25)
-		_part(hip, _ball(), fur, Vector3(0, -0.06, 0), Vector3.ZERO, Vector3(thick * 2.5, 0.62, thick * 3.2))
-		_part(hip, _cone(thick, thick * 0.72, 0.5), fur, Vector3(0, -0.25, 0))
+		var inward := -signf(at.x) * 0.1
+		_part(hip, Hull.loft([Vector3(inward, 0.2, 0), Vector3(inward * 0.3, 0.02, 0), Vector3(0, -0.22, 0), Vector3(0, -0.5, 0)],
+			[Vector2(thick * 0.8, thick * 1.2), Vector2(thick * 1.1, thick * 1.6), Vector2(thick * 0.95, thick * 1.15), Vector2(thick * 0.74, thick * 0.74)], 12), fur, Vector3.ZERO)
 		var knee := _pivot(hip, Vector3(0, -0.48, 0))
 		_part(knee, _cone(thick * 0.72, thick * 0.55, 0.46), shade, Vector3(0, -0.2, 0))
 		_part(knee, _ball(), shade, Vector3(0, -0.45, -0.07), Vector3.ZERO, Vector3(thick * 2.1, 0.17, 0.36))
@@ -36,9 +37,10 @@ func _build() -> void:
 		_legs.append(hip)
 		_knees.append(knee)
 	_chest = _pivot(_body, Vector3(0, 1.12, 0))
-	_part(_chest, _ball(), fur, Vector3(0, 0.04, -0.48), Vector3.ZERO, Vector3(0.8, 0.9, 1.05) if wolf else Vector3(0.95, 0.95, 1.1))
-	_part(_chest, _ball(), fur, Vector3(0, 0.03, 0.12), Vector3.ZERO, Vector3(0.6, 0.66, 1.3) if wolf else Vector3(0.78, 0.74, 1.4))
-	_part(_chest, _ball(), fur, Vector3(0, 0.05, 0.64), Vector3.ZERO, Vector3(0.66, 0.72, 0.8) if wolf else Vector3(0.8, 0.78, 0.85))
+	# A deep chest, a waist, and haunches
+	_part(_chest, Hull.loft([Vector3(0, 0.1, 0.92), Vector3(0, 0.06, 0.66), Vector3(0, 0.07, 0.2), Vector3(0, 0.03, -0.3), Vector3(0, 0.05, -0.62), Vector3(0, 0.12, -0.88)],
+		[Vector2(0.2, 0.2), Vector2(0.32, 0.34), Vector2(0.28, 0.29), Vector2(0.38, 0.43), Vector2(0.39, 0.43), Vector2(0.28, 0.32)] if wolf else
+		[Vector2(0.25, 0.24), Vector2(0.39, 0.38), Vector2(0.365, 0.35), Vector2(0.44, 0.45), Vector2(0.46, 0.46), Vector2(0.35, 0.36)], 18), fur, Vector3.ZERO)
 	for side: float in [-1.0, 1.0]:  # too thin
 		for i in 4:
 			_part(_chest, BoxMesh.new(), shade, Vector3((0.29 if wolf else 0.375) * side, 0.02, -0.08 + i * 0.13), Vector3(12, 0, -12 * side), Vector3(0.03, 0.34, 0.05))
@@ -70,7 +72,8 @@ func _build() -> void:
 	var on: Node3D = _chest
 	for i in 4:
 		var bit := _pivot(on, Vector3(0, 0.12, 0.95) if i == 0 else Vector3(0, 0, 0.3), Vector3(38 if i == 0 else -8, 0, 0))
-		_part(bit, _ball(), fur, Vector3(0, 0, 0.16), Vector3.ZERO, Vector3.ONE * (0.24 + 0.05 * sin(i * 1.1)) * Vector3(1, 1, 1.7) if wolf else Vector3(0.09, 0.09, 0.4))
+		var fat: Array = [[0.09, 0.115, 0.135], [0.135, 0.15, 0.155], [0.155, 0.145, 0.12], [0.12, 0.08, 0.015]][i] if wolf else [0.05 - 0.004 * i, 0.046 - 0.004 * i]
+		_part(bit, Hull.limb(Vector3.ZERO, Vector3(0, 0, 0.31 if i < 3 else 0.36), fat, 9, true), fur, Vector3.ZERO)
 		if not wolf and i == 3:
 			_part(bit, _ball(), shade, Vector3(0, 0, 0.36), Vector3.ZERO, Vector3(0.2, 0.2, 0.36))
 		_tail.append(bit)

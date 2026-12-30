@@ -39,8 +39,11 @@ func _ready() -> void:
 		var joint := Node3D.new()
 		add_child(joint)
 		_joints.append(joint)
-		LairPlace.part(joint, LairPlace.ball(10), _skin, Vector3.ZERO, Vector3.ZERO, Vector3(thick, 1.7, thick))
-		LairPlace.part(joint, LairPlace.ball(8), _belly, Vector3(0, 0, -thick * 0.2), Vector3.ZERO, Vector3(thick * 0.72, 1.5, thick * 0.72))
+		# Each piece ends as wide as the next one starts, so it is one long neck however it bends
+		var below := lerpf(2.5, 1.25, pow(maxf(i - 0.5, 0.0) / (JOINTS - 1), 0.7)) / 2.0
+		var above := lerpf(2.5, 1.25, pow(minf(i + 0.5, JOINTS - 1.0) / (JOINTS - 1), 0.7)) / 2.0
+		LairPlace.part(joint, Hull.limb(Vector3(0, -0.56, 0), Vector3(0, 0.56, 0), [below, above], 16, true), _skin, Vector3.ZERO)
+		LairPlace.part(joint, Hull.limb(Vector3(0, -0.56, 0), Vector3(0, 0.56, 0), [below * 0.72, above * 0.72], 12, true), _belly, Vector3(0, 0, -thick * 0.17))
 		LairPlace.part(joint, LairPlace.cone(0.0, 0.34, 1.0, 4), fin, Vector3(0, 0.1, thick * 0.62), Vector3(62, 0, 0), Vector3(0.35, 1.0 + 0.4 * sin(i * 1.3), 1.0))
 		for side: float in [-1.0, 1.0]:  # little lights along its sides
 			LairPlace.part(joint, LairPlace.ball(6), glow, Vector3(thick * 0.47 * side, 0.1, -0.1), Vector3.ZERO, Vector3.ONE * 0.17)
@@ -125,7 +128,7 @@ func _process(delta: float) -> void:
 		var side := up.cross(head_at - foot + Vector3(0.01, 0, 0)).normalized()
 		at += side * sin(_time * 1.7 - i * 0.55) * 0.32 * sin(t * PI)
 		_joints[i].position = at + shake
-		_joints[i].basis = Basis(side, up, side.cross(up)).orthonormalized().scaled_local(Vector3(1, maxf(0.6, at.distance_to(next) * 50.0 / (JOINTS - 1) * 0.95), 1))
+		_joints[i].basis = Basis(side, up, side.cross(up)).orthonormalized().scaled_local(Vector3(1, maxf(0.25, at.distance_to(next) * 50.0 / (JOINTS - 1) * 0.95), 1))
 	_head.position = head_at + shake
 	var to := watches - head_at
 	if to.length() > 0.5:

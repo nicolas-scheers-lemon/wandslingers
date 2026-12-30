@@ -150,7 +150,7 @@ func _initialize() -> void:
 	_check("it stands on the shelf at home", game.in_lair and game.arena.trophies[5].get_child_count() > 3 and game.arena.trophies[4].get_child_count() == 1)
 	await create_timer(0.5).timeout
 	_check("and the roar stays behind", not is_instance_valid(roar))
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	Profile.forget(SAVE)
 	quit(1 if failed else 0)
 
 

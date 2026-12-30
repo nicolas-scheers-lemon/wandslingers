@@ -11,7 +11,7 @@ var failed := false
 
 func _initialize() -> void:
 	create_timer(75.0).timeout.connect(quit.bind(2))
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	Profile.forget(SAVE)
 	game = load("res://scenes/main.tscn").instantiate()
 	_check("tests never use the real save", not game.profile._saving)
 	game.profile = Profile.new(SAVE, true)
@@ -317,7 +317,7 @@ func _initialize() -> void:
 	game.leave("")
 	await create_timer(0.3).timeout
 	_check("cancelling brings you back", game.in_lair and game.local_player() != null and not game.hud._waiting.visible)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	Profile.forget(SAVE)
 	quit(1 if failed else 0)
 
 

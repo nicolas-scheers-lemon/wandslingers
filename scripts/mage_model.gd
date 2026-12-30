@@ -562,6 +562,14 @@ func _arm(side: float, colors: Dictionary, skin: Material, paw: Material) -> Nod
 	_part(arm, _ball(0.075), skin, Vector3.ZERO)
 	_part(arm, _tube(0.045, 0.06, 0.46), skin, Vector3(0, -0.23, 0))
 	_part(arm, _ball(0.075), paw, Vector3(0, -0.47, 0))
+	if animal == "shrimp":  # pincers, one half fatter than the other
+		_part(arm, _ball(0.09), paw, Vector3(0, -0.49, -0.005), Vector3.ZERO, Vector3(1.1, 1.05, 0.8))
+		for claw: float in [-1.0, 1.0]:
+			var fat := 1.0 if claw == side else 0.72
+			_part(arm, _tube(0.05 * fat, 0.035 * fat, 0.1), paw, Vector3(claw * 0.068, -0.565, -0.01), Vector3(0, 0, claw * 16))
+			_part(arm, _ball(0.036 * fat), paw, Vector3(claw * 0.082, -0.612, -0.01))
+			_part(arm, _tube(0.034 * fat, 0.004, 0.12), paw, Vector3(claw * 0.056, -0.665, -0.01), Vector3(0, 0, claw * -27))
+		return arm
 	for finger in 3:
 		_part(arm, _ball(0.032), paw, Vector3((finger - 1) * 0.045, -0.53, -0.03), Vector3.ZERO, Vector3(1, 1.7, 1))
 	return arm
